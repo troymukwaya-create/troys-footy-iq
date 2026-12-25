@@ -10,7 +10,7 @@ const url = process.env.TEST_DATABASE_URL;
 const options = { skip: !url && 'TEST_DATABASE_URL is not set' };
 const HOUR = 3600000;
 
-let db, syncLeagues, syncLiveMatch, getMatches, getTable, CLUB_MODEL_VERSION, matches, odds, requests, stuck, feed;
+let db, syncLeagues, syncLiveMatch, getMatches, getTable, CLUB_MODEL_VERSION, matches, odds, requests, stuck, feed, atOnce = 0, most = 0;
 
 const team = (id) => ({ id: 90000 + id, name: `Team ${id} FC`, shortName: `Team ${id}`, tla: `T${id}`, crest: null });
 const match = (id, home, away, kickoff, status = 'TIMED', score = null, code = 'PL') => ({
@@ -27,8 +27,12 @@ const adapter = async (config) => {
   if (stuck && path.endsWith('/standings')) { stuck(); return new Promise(() => {}); }
   if (config.baseURL?.includes('bzzoiro')) {
     assert.equal(config.headers.Authorization, 'Token test');
-    if (!feed[config.url]) throw Object.assign(new Error('Not found'), { response: { status: 404 } });
-    return { status: 200, statusText: 'OK', data: feed[config.url], headers: {}, config, request: {} };
+    most = Math.max(most, ++atOnce);
+    await new Promise((r) => setTimeout(r, 2));
+    atOnce--;
+    const data = feed[config.url] || feed[`${config.url}?${config.params?.status}`];
+    if (!data) throw Object.assign(new Error('Not found'), { response: { status: 404 } });
+    return { status: 200, statusText: 'OK', data, headers: {}, config, request: {} };
   }
   let data = { matches: [] };
   if (path.endsWith('/fixtures.csv')) data = odds;
@@ -252,13 +256,101 @@ const live = (more) => ({ id: 7001, league_id: 1, home_team_id: 501, away_team_i
   status: 'inprogress', period: '2nd_half', current_minute: 16, period_started_at: new Date(Date.now() - 15.5 * 60000).toISOString(),
   home_score: 1, away_score: 0, extra_time_score: null, penalty_shootout: null, ...more });
 const inFeed = async () => (await getMatches({ id: 'fd_40' }))[0];
+const finished = (n, [h, a]) => ({ id: n, home_team_id: 501, away_team_id: 502, event_date: day(n).toISOString(), status: 'finished', home_score: h, away_score: a });
+
+test('odds from the live feed are read again until kickoff, and go before the ones in the file', options, async () => {
+  process.env.BSD_API_KEY = 'test';
+  const prices = (home_win, draw, away_win, next, more) => ({ event_id: 7001, next_update_at: new Date(next).toISOString(),
+    odds: { home_win, draw, away_win, over_25_goals: 1.7, under_25_goals: 2.1, ...more } });
+  const asked = () => requests.filter(r => r.includes('7001/odds')).length;
+  feed = {
+    // Their team ids are paired with ours through the results of matches both have.
+    'events/?finished': { count: 3, results: past.map(({ n, a }) => finished(n, a)) },
+    'events/?notstarted': { count: 2, results: [{ id: 7001, home_team_id: 501, away_team_id: 502 }, { id: 7003, home_team_id: 901, away_team_id: 902 }] },
+    'events/7001/odds/': prices(3.2, 3.4, 2.3, Date.now() + HOUR),
+  };
+  odds = `Div,Date,HomeTeam,AwayTeam,AvgH,AvgD,AvgA,Avg>2.5,Avg<2.5\nE0,${csvDate(new Date())},Alpha,Beta,1.4,4.8,8,1.7,2.1`;
+  matches = [...matches.slice(0, 6), match(50, 1, 2, Date.now() + HOUR), match(51, 3, 4, Date.now() + HOUR)];
+  requests = [];
+  await sync();
+  let m = await call(50);
+  assert.deepEqual([m.odds, asked()], [{ odds: [3.2, 3.4, 2.3], ou: [1.7, 2.1] }, 1]);
+  assert.ok(m.marketProbs.away > m.marketProbs.home);
+  assert.equal((await call(51)).marketProbs, null); // not in the feed, not in the file
+
+  feed['events/7001/odds/'] = prices(2.6, 3.4, 2.7, Date.now() - 1);
+  await sync();
+  assert.deepEqual([(await call(50)).odds.odds[0], asked()], [3.2, 1]); // the feed has not read them again yet
+  await db.query(`UPDATE engine_settings SET value = jsonb_set(value, '{fd_50,next}', '0') WHERE key = 'engine:coming'`);
+  await sync();
+  assert.deepEqual([(await call(50)).odds.odds[0], asked()], [2.6, 2]);
+
+  // Prices that can't be right, and none at all: the last good ones stay.
+  for (const bad of [prices(1.01, 1.01, 1.01, 0), prices(9, 9, 9, 0), prices(null, null, null, 0)]) {
+    feed['events/7001/odds/'] = bad;
+    await sync();
+    assert.equal((await call(50)).odds.odds[0], 2.6);
+  }
+  feed['events/7001/odds/'] = prices(2.5, 3.4, 2.8, 0, { over_25_goals: null });
+  await sync();
+  assert.deepEqual((await call(50)).odds, { odds: [2.5, 3.4, 2.8], ou: null });
+  feed = {};
+  const done = await sync();
+  assert.deepEqual([done['live:coming'], (await call(50)).odds.odds[0]], ['failed', 2.5]);
+  delete process.env.BSD_API_KEY;
+});
+
+test('who is missing: ordinary injuries and suspensions, asked every few hours and again when the line-ups are out', options, async () => {
+  process.env.BSD_API_KEY = 'test';
+  matches[6] = match(50, 1, 2, Date.now() + 5 * HOUR);
+  let ids = 10;
+  const out = (name, status, reason) => ({ id: ids++, name, short_name: name, status, reason });
+  const lists = { event_id: 7001, lineup_status: 'predicted', lineups: {}, unavailable_players: {
+    home: [out('A. Stach', 'injured', 'ACL Knee Injury'), out('J. Gomes', 'injured', 'red_card_suspension'), out('B. Doe', 'suspended', ''), out('G. Doe', 'injured', 'Knock Injury')],
+    away: [out('C. Doe', 'injured', 'Doping violation'), out('D. Doe', 'injured', 'Heart Problems'), out('E. Doe', 'injured', 'Unknown'), out('F. Doe', 'injured', 'Achilles Tendon Rupture')],
+  } };
+  feed = {
+    'events/?notstarted': { count: 1, results: [{ id: 7001, home_team_id: 501, away_team_id: 502 }] },
+    'events/7001/odds/': { event_id: 7001, odds: {}, next_update_at: null },
+    'events/7001/lineups/': { event_id: 7001, lineup_status: 'unavailable', lineups: null, unavailable_players: null },
+  };
+  const missing = async () => (await getMatches({ id: 'fd_50' }))[0].stats?.missing;
+  const later = () => db.query(`UPDATE engine_settings SET value = jsonb_set(value, '{fd_50,list}', '0') WHERE key = 'engine:coming'`);
+  await sync();
+  assert.equal(await missing(), undefined); // too early to know
+  feed['events/7001/lineups/'] = lists;
+  requests = [];
+  await sync();
+  assert.ok(!requests.some(r => r.includes('/lineups')));
+  await later();
+  await sync();
+  const { home, away, final } = await missing();
+  assert.equal(final, false);
+  assert.deepEqual(home, [{ name: 'A. Stach', why: 'ACL knee injury' }, { name: 'J. Gomes', why: 'suspended' }, { name: 'B. Doe', why: 'suspended' }, { name: 'G. Doe', why: 'knock' }]);
+  assert.deepEqual(away.map(p => p.why), [null, null, null, 'Achilles tendon rupture']); // some reasons are nobody's business
+  delete feed['events/7001/lineups/'];
+  await later();
+  await sync();
+  assert.equal((await missing()).home.length, 4); // the feed fails, the list stays
+
+  // About one in six of the players listed makes the squad after all.
+  const player = (id) => ({ id, name: 'X' });
+  matches[6] = match(50, 1, 2, Date.now() + HOUR / 2);
+  feed['events/7001/lineups/'] = { ...lists, lineup_status: 'confirmed', lineups: { home: { players: [player(10), player(null)], substitutes: [player(13)] }, away: null } };
+  await later();
+  await sync();
+  const known = await missing();
+  assert.deepEqual([known.final, known.home.map(p => p.name), known.away.length], [true, ['J. Gomes', 'B. Doe'], 4]);
+  requests = [];
+  await sync();
+  assert.ok(requests.some(r => r.includes('/lineups')));
+  delete process.env.BSD_API_KEY;
+});
 
 test('the live feed: scores by the minute, statistics and events', options, async () => {
   process.env.BSD_API_KEY = 'test';
-  // Their team ids are paired with ours through the results of matches both have.
-  const finished = (n, [h, a]) => ({ id: n, home_team_id: 501, away_team_id: 502, event_date: day(n).toISOString(), status: 'finished', home_score: h, away_score: a });
   feed = {
-    'events/': { count: 3, results: past.map(({ n, a }) => finished(n, a)) },
+    'events/?finished': { count: 3, results: past.map(({ n, a }) => finished(n, a)) },
     'events/live/': { count: 2, events: [live(), live({ id: 7002, home_team_id: 901, away_team_id: 902 })] },
     'events/7001/stats/': { event_id: 7001, stats: { home: side(61, 12, 5, 6, 1.42), away: side(39, 4, 1, 2, 0.31, 1) } },
     'events/7001/commentary/': { event_id: 7001, commentary: [
@@ -268,15 +360,17 @@ test('the live feed: scores by the minute, statistics and events', options, asyn
   // The official source has not even noticed the kickoff.
   matches = [...matches.slice(0, 6), match(40, 1, 2, Date.now() - 1.3 * HOUR)];
   await sync(); // the match is in the database long before it starts
+  const missing = { home: [{ name: 'A. Stach', why: 'knock' }], away: [] };
+  await db.query(`UPDATE fixtures SET stats = $1 WHERE external_id = 'fd_40'`, [{ missing }]);
   await sync({ full: false });
 
   let m = await inFeed();
   assert.deepEqual([m.status, m.score, m.live.label, m.live.minute], ['IN_PLAY', { home: 1, away: 0 }, "61'", 61]);
-  assert.ok(!m.stats);
+  assert.deepEqual(m.stats, { missing });
   await Promise.all([syncLiveMatch('fd_40'), syncLiveMatch('fd_40')]);
   assert.equal(requests.filter(r => r.includes('7001/stats')).length, 1); // however many people watch
   m = await inFeed();
-  assert.deepEqual([m.stats.possession, m.stats.shots, m.stats.xg, m.stats.reds], [[61, 39], [5, 1], [1.42, 0.31], [0, 1]]);
+  assert.deepEqual([m.stats.possession, m.stats.shots, m.stats.xg, m.stats.reds, m.stats.missing], [[61, 39], [5, 1], [1.42, 0.31], [0, 1], missing]);
   assert.deepEqual(m.stats.events.map(e => [e.type, e.side, e.minute, e.player]), [['goal', 'home', "23'", 'B. Saka'], ['red_card', 'away', "52'", 'M. Doe']]);
 });
 
@@ -304,7 +398,8 @@ test('the live feed: an old answer is not shown, and a failing feed changes noth
 
 test('the live feed: after the final whistle the full statistics explain the result at once', options, async () => {
   feed = {
-    'events/': { count: 0, results: [] }, 'events/live/': { count: 0, events: [] },
+    'events/?finished': { count: 0, results: [] }, 'events/live/': { count: 0, events: [] },
+    'events/7001/lineups/': { event_id: 7001, lineup_status: 'confirmed', lineups: {}, unavailable_players: { home: [{ id: 5, name: 'A. Stach', status: 'injured', reason: 'Knock' }], away: [] } },
     'events/7001/stats/': { event_id: 7001, stats: { home: side(64, 19, 8, 9, 2.31), away: side(36, 5, 2, 2, 0.44) } },
     'events/7001/commentary/': { event_id: 7001, commentary: [line('goal', 90, 'away', 'M. Doe', { home: 0, away: 1 }, 3)] },
   };
@@ -313,9 +408,22 @@ test('the live feed: after the final whistle the full statistics explain the res
   const m = await inFeed();
   assert.deepEqual([m.status, m.live, m.score], ['FINISHED', null, { home: 0, away: 1 }]);
   assert.deepEqual([m.stats.xg, m.stats.events.length, m.stats.live], [[2.31, 0.44], 1, undefined]);
+  assert.deepEqual(m.stats.missing, { home: [{ name: 'A. Stach', why: 'knock' }], away: [], final: true });
   requests = [];
   await sync();
-  assert.ok(!requests.some(r => r.includes('7001'))); // once
+  assert.ok(!requests.some(r => r.includes('7001/stats'))); // once
+
+  // On a busy day: a few at a time, and one match the feed has lost does not hold up the others.
+  matches.push(...Array.from({ length: 9 }, (_, i) => match(60 + i, 1, 2, Date.now() - 3 * HOUR, 'FINISHED', [0, 1])));
+  await sync();
+  await db.query(`UPDATE fixtures SET stats = jsonb_build_object('live', jsonb_build_object('id', external_id)) WHERE external_id LIKE 'fd_6_'`);
+  for (let i = 1; i < 9; i++) for (const [what, data] of [['stats', { stats: { home: side(50, 1, 1, 1, 1), away: side(50, 1, 1, 1, 1) } }], ['commentary', { commentary: [] }]]) feed[`events/fd_6${i}/${what}/`] = data;
+  [atOnce, most] = [0, 0];
+  const done = await sync();
+  assert.equal(done['live:final'], 'failed'); // the lost one is asked again
+  const { rows: [{ n }] } = await db.query(`SELECT COUNT(*)::int AS n FROM fixtures WHERE external_id LIKE 'fd_6_' AND stats ? 'possession'`);
+  assert.equal(n, 8); // statistics without a list of absences are saved too
+  assert.ok(most <= 15, `${most} calls at once`);
   delete process.env.BSD_API_KEY;
   requests = [];
   await sync();

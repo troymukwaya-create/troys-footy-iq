@@ -66,9 +66,34 @@ export function Why({ why, home, away, over }) {
         </tbody>
       </table>
       <p style={{ ...note, marginTop: 14 }}>
-        {market != null ? 'When there are odds, we start from them and correct what they tend to get wrong. In our tests that did slightly better than the odds alone.'
+        {market != null ? 'When there are odds, we start from them and correct what they tend to get wrong. We keep reading them until kickoff, because the last odds know the most.'
           : over ? 'We had no bookmaker odds for this match, so our own number stood.'
           : 'There are no bookmaker odds for this match yet. Once they arrive, we start from them and correct what they tend to get wrong.'}
+      </p>
+    </section>
+  );
+}
+
+/** Injured and suspended players, from the live feed. The odds take them into account; our own number does not. */
+export function Missing({ missing, home, away, odds }) {
+  const sides = [[home, missing?.home], [away, missing?.away]].filter(([, players]) => players?.length);
+  if (!sides.length) return null;
+  return (
+    <section className="card" style={{ padding: 18 }}>
+      <h3 className="section-title">{missing.final ? 'Missing from this match' : 'Missing or doubtful'}</h3>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 18 }}>
+        {sides.map(([team, players]) => (
+          <div key={team}>
+            <h4 style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 7 }}>{team}</h4>
+            <ul className="reasons">
+              {players.map(({ name, why }) => <li key={name}><span style={{ color: 'var(--text-primary)' }}>{name}</span>{why && `, ${why}`}</li>)}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <p style={{ ...note, marginTop: 14 }}>
+        {!missing.final && 'The line-ups come out about an hour before kickoff. In past matches, about one in six of the players listed made the squad after all. '}
+        {odds ? 'The odds we start from take absences into account.' : "Our own number does not count absences. Bookmakers' odds do."}
       </p>
     </section>
   );

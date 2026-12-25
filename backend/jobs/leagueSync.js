@@ -14,7 +14,7 @@ import * as fd from '../services/footballdata.js';
 import { DIVISIONS, dayOf, seasonCodes, fetchResults, fetchUpcomingOdds, pairTeams } from '../services/footballDataCsv.js';
 import { saveMatches, saveTable } from '../services/matchStore.js';
 import { gradeFinished } from '../services/resultService.js';
-import { hasLiveFeed, fetchFinished, fetchLive, fetchDetails } from '../services/bsd.js';
+import { hasLiveFeed, fetchFinished, fetchComing, fetchOdds, fetchMissing, fetchLive, fetchDetails } from '../services/bsd.js';
 import { CLUB_MODEL_VERSION, marketGoals, fitRatings, ratingGoals, predictClub, describeCall } from '../engine/clubModel.js';
 import { PLACES, emptyForm, addMatch, situation, withForm } from '../engine/clubFactors.js';
 
@@ -123,7 +123,10 @@ export async function syncLeagues({ full = true } = {}) {
       await setSetting('engine:odds', odds);
       return odds.length;
     });
-    if (hasLiveFeed()) await step('live:final', 10 * MINUTE, saveFinalDetails);
+    if (hasLiveFeed()) {
+      await step('live:coming', 10 * MINUTE, saveComing);
+      await step('live:final', 10 * MINUTE, saveFinalDetails);
+    }
   }
 
   if (Object.keys(done).length) {
@@ -187,6 +190,51 @@ async function pairFeedTeams() {
   return Object.keys(names).length;
 }
 
+/**
+ * What the feed knows about the coming week. The last odds before kickoff know the most (line-ups, injuries), so
+ * they are read again whenever the feed has new ones: every four hours, and every half hour on the last day.
+ * Who is missing is asked every three hours, and at every run in the last hour, when the line-ups come out.
+ */
+async function saveComing() {
+  const [{ rows }, pairs, before] = await Promise.all([
+    query(`SELECT l.code, f.external_id AS id, h.external_id AS home, a.external_id AS away, f.match_date AS kickoff
+           FROM fixtures f JOIN leagues l ON l.id = f.league_id
+           JOIN teams h ON h.id = f.home_team_id JOIN teams a ON a.id = f.away_team_id
+           WHERE f.status = 'SCHEDULED' AND f.match_date BETWEEN NOW() AND NOW() + INTERVAL '7 days'
+             AND l.code = ANY($1)`, [Object.keys(DIVISIONS)]),
+    getSettings('live:teams'), getSettings('engine:coming'),
+  ]);
+  const names = pairs['']?.value || {};
+  const coming = Object.fromEntries(rows.map(m => [m.id, before['']?.value[m.id] || {}]));
+  const errors = [];
+  const note = (err) => { errors.push(err); };
+  const events = {};
+  await Promise.all([...new Set(rows.map(m => m.code))].map(async (code) => {
+    for (const e of await fetchComing(code).catch(note) || []) events[`${e.home}|${e.away}`] = e.id;
+  }));
+  const due = (time) => !(time > Date.now());
+  const ask = rows.filter(({ id, home, away }) => {
+    const match = coming[id];
+    match.event = events[`${names[home]}|${names[away]}`] ?? match.event;
+    return match.event && (due(match.next) || due(match.list));
+  });
+  const asked = ask.length;
+  // Five matches at a time: they allow 25 calls a second.
+  while (ask.length) await Promise.all(ask.splice(0, 5).map(async ({ id, kickoff }) => {
+    const match = coming[id];
+    const [odds, missing] = await Promise.all([
+      due(match.next) ? fetchOdds(match.event).catch(note) : {},
+      due(match.list) ? fetchMissing(match.event).catch(note) : undefined,
+    ]);
+    Object.assign(match, odds);
+    if (missing) await query(`UPDATE fixtures SET stats = jsonb_set(COALESCE(stats, '{}'), '{missing}', $2) WHERE external_id = $1`, [id, JSON.stringify(missing)]);
+    if (missing !== undefined) match.list = Math.min(Date.now() + 3 * HOUR * 1000, Math.max(Date.now(), kickoff - HOUR * 1000));
+  }));
+  await setSetting('engine:coming', coming);
+  if (errors.length) throw errors[0]; // what came in is saved, the rest is asked again
+  return asked;
+}
+
 /** Keep the feed's clock and score beside the official ones; services/matchStore.js shows them while they are fresh. */
 async function saveLive() {
   const names = (await getSettings('live:teams'))['']?.value || {};
@@ -224,9 +272,14 @@ async function saveFinalDetails() {
     SELECT id, stats->'live'->>'id' AS feed_id FROM fixtures
     WHERE status = 'FINISHED' AND stats->'live'->>'id' IS NOT NULL AND match_date > NOW() - INTERVAL '2 days'
     ORDER BY match_date LIMIT 20`);
-  await Promise.all(rows.map(async ({ id, feed_id }) => query(
-    `UPDATE fixtures SET stats = stats - 'live' || $2::jsonb WHERE id = $1`, [id, JSON.stringify(await fetchDetails(feed_id))])));
-  return rows.length;
+  const found = rows.length, errors = [];
+  const save = async ({ id, feed_id }) => {
+    const [details, missing] = await Promise.all([fetchDetails(feed_id), fetchMissing(feed_id).catch(() => null)]);
+    await query(`UPDATE fixtures SET stats = stats - 'live' || $2::jsonb WHERE id = $1`, [id, JSON.stringify({ ...details, ...(missing && { missing }) })]);
+  };
+  while (rows.length) await Promise.all(rows.splice(0, 5).map(m => save(m).catch(err => errors.push(err))));
+  if (errors.length) throw errors[0]; // the others are saved, this one is asked again
+  return found;
 }
 
 /** This season's matches up to the last one we predict, by competition. Postponed ones are left out. */
@@ -269,8 +322,9 @@ async function predictUpcoming() {
     const rated = engine[m.code]?.value;
     if (!rated) continue;
     const day = dayOf(m.match_date), home = rated.names[m.home], away = rated.names[m.away];
+    const fresh = engine.coming?.value[m.external_id];
     // The odds file covers a few days at a time: once a match had odds, keep them.
-    const odds = posted.get(`${DIVISIONS[m.code]}|${home}|${away}`) || m.odds;
+    const odds = fresh?.odds ? { odds: fresh.odds, ou: fresh.ou } : posted.get(`${DIVISIONS[m.code]}|${home}|${away}`) || m.odds;
     const now = situation({ day, home: m.home, away: m.away }, season.get(m.code), nights, PLACES[m.code]);
     const ratings = ratingGoals(rated, home, away);
     const call = predictClub(ratings, withForm(now, rated.form, { home, away, day }), odds && marketGoals(odds));

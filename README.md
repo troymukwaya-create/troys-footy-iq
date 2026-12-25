@@ -10,7 +10,7 @@ Football predictions for eight European leagues, live at [oddyessa.com](https://
 - `backend/scripts/backtest-club.mjs` tests the model on past seasons. With `--write` it saves the weights the model uses (`config/clubFactors.json`) and the numbers the site shows (`config/clubBacktest.json`).
 - [ledger.csv](https://oddyessa.com/api/results/ledger.csv) lists every recorded prediction. `.github/workflows/ledger-backup.yml` copies it to the `ledger` branch every morning.
 
-The site runs on free plans from Vercel and Neon (Postgres). Fixtures and scores come from [football-data.org](https://www.football-data.org). Past results, match statistics and odds come from [football-data.co.uk](https://www.football-data.co.uk). With a free key from [Bzzoiro Sports Data](https://sports.bzzoiro.com) in `BSD_API_KEY`, matches in play also get their real minute, statistics and events. Without one, the site estimates the minute from the kickoff time.
+The site runs on free plans from Vercel and Neon (Postgres). Fixtures and scores come from [football-data.org](https://www.football-data.org). Past results, match statistics and odds come from [football-data.co.uk](https://www.football-data.co.uk). With a free key from [Bzzoiro Sports Data](https://sports.bzzoiro.com) in `BSD_API_KEY`, the site keeps reading the odds until kickoff, lists injured and suspended players, and shows the real minute, statistics and events of matches in play. Without a key, it uses the odds from the files and estimates the minute from the kickoff time.
 
 ## Run it on your computer
 

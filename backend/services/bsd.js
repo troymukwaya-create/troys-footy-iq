@@ -1,5 +1,6 @@
 // ─── LIVE FEED: Bzzoiro Sports Data (sports.bzzoiro.com) ────────────
-// Scores by the minute, match statistics and events, for all nine leagues.
+// Scores by the minute, match statistics and events for all nine leagues, the
+// bookmakers' odds until kickoff, and who is missing.
 // Free: 7,500 calls a day with a key in BSD_API_KEY. Without a key nothing here
 // is ever called, and the site shows what football-data.org knows.
 //
@@ -28,6 +29,48 @@ export async function fetchFinished(code, since) {
   return results.map(e => ({
     day: dayOf(e.event_date), home: String(e.home_team_id), away: String(e.away_team_id), score: [e.home_score, e.away_score],
   }));
+}
+
+/** A league's matches of the coming week. */
+export async function fetchComing(code) {
+  const date = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  const { results } = await get('events/', { league_id: LEAGUES[code], status: 'notstarted', date_from: date(0), date_to: date(8), limit: 200 });
+  return results.map(e => ({ id: e.id, home: String(e.home_team_id), away: String(e.away_team_id) }));
+}
+
+// Bookmakers keep a few percent for themselves. Prices that say otherwise are a mistake.
+const believable = (prices) => {
+  const total = prices.reduce((sum, price) => sum + (price > 1 ? 1 / price : NaN), 0);
+  return total > 1 && total < 1.25 ? prices : null;
+};
+
+/** The bookmakers' average odds for a match, when there are any, and when to ask again (`next`). */
+export async function fetchOdds(id) {
+  const { odds: o, next_update_at: next } = await get(`events/${id}/odds/`);
+  const odds = believable([o.home_win, o.draw, o.away_win]);
+  return {
+    ...(odds && { odds, ou: believable([o.over_25_goals, o.under_25_goals]) }),
+    next: next ? Date.parse(next) : Date.now() + 4 * 3600000,
+  };
+}
+
+// Only suspensions and ordinary injuries are passed on. Other reasons are private, or could do harm if they are wrong.
+const INJURY = /injury|hamstring|knock|strain|sprained|broken|fracture|rupture|ligament|surgery|concussion|dislocated|bruised|cramps|pulled|dead leg/i;
+const whyOut = ({ status, reason }) => {
+  if (status === 'suspended' || /suspension/i.test(reason)) return 'suspended';
+  return INJURY.test(reason) ? reason.replace('Knock Injury', 'knock').replace(/\b(?!Achilles)[A-Z][a-z]+/g, w => w.toLowerCase()) : null;
+};
+
+/** Who is missing or doubtful, by side. Final once the line-ups are out: whoever made the squad after all is left out. null: nobody knows yet. */
+export async function fetchMissing(id) {
+  const { unavailable_players: out, lineups, lineup_status: status } = await get(`events/${id}/lineups/`);
+  const final = status === 'confirmed';
+  const side = (name) => {
+    const { players = [], substitutes = [] } = (final && lineups?.[name]) || {};
+    const squad = [...players, ...substitutes].map(p => p.id);
+    return out[name].filter(p => !squad.includes(p.id)).map(p => ({ name: p.name, why: whyOut(p) }));
+  };
+  return out && { home: side('home'), away: side('away'), final };
 }
 
 /** What to show for the clock, and the minute our 90-minute chances work with (null: they don't apply any more). */

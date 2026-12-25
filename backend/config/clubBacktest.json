@@ -31,6 +31,11 @@
   "accuracy": 53.1,
   "logLoss": 0.97111
  },
+ "late": {
+  "brier": 0.192,
+  "accuracy": 53.7,
+  "logLoss": 0.96776
+ },
  "closing": {
   "brier": 0.1921,
   "accuracy": 53.7,
@@ -83,6 +88,11 @@
     "accuracy": 54.4,
     "logLoss": 0.95522
    },
+   "late": {
+    "brier": 0.1883,
+    "accuracy": 55.1,
+    "logLoss": 0.9515
+   },
    "closing": {
     "brier": 0.1883,
     "accuracy": 55.1,
@@ -115,6 +125,11 @@
     "brier": 0.1928,
     "accuracy": 52.8,
     "logLoss": 0.9707
+   },
+   "late": {
+    "brier": 0.1918,
+    "accuracy": 53.7,
+    "logLoss": 0.96641
    },
    "closing": {
     "brier": 0.1919,
@@ -149,6 +164,11 @@
     "accuracy": 52.5,
     "logLoss": 0.98256
    },
+   "late": {
+    "brier": 0.195,
+    "accuracy": 52.6,
+    "logLoss": 0.98069
+   },
    "closing": {
     "brier": 0.1952,
     "accuracy": 52.5,
@@ -181,6 +201,11 @@
     "brier": 0.1949,
     "accuracy": 52.4,
     "logLoss": 0.98202
+   },
+   "late": {
+    "brier": 0.1943,
+    "accuracy": 52.7,
+    "logLoss": 0.97833
    },
    "closing": {
     "brier": 0.1943,

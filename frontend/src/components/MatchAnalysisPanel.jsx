@@ -3,7 +3,7 @@ import { ChevronLeft } from 'lucide-react';
 import { MarketsPanel } from './MarketsPanel.jsx';
 import { ShareCallButton } from './ShareCallButton.jsx';
 import { MatchStats } from './MatchStats.jsx';
-import { OurCall, Why, LastTime } from './MatchWhy.jsx';
+import { OurCall, Why, Missing, LastTime } from './MatchWhy.jsx';
 import { MatchVerdict } from './MatchVerdict.jsx';
 import FlagBleed from './FlagBleed.jsx';
 import { VersusHero, T } from './fixture/primitives.jsx';
@@ -107,6 +107,7 @@ function Prediction({ analysis, v, homeColor, awayColor }) {
       {live && <h2 style={{ fontSize: 15, fontWeight: 700, margin: '10px 2px 0' }}>What we said before kickoff</h2>}
       {!verdict && <OurCall prob={prob} v={v} />}
       <Why why={prob.why} home={home} away={away} over={!!verdict} />
+      <Missing missing={analysis.match.stats?.missing} home={home} away={away} odds={!!prob.odds} />
       <LastTime lastTime={analysis.lastTime} home={home} away={away} />
       <Scores list={prob.topScorelines} actual={verdict?.scoreline?.actual} />
       <section className="card" style={{ padding: 18 }}>

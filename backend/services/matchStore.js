@@ -137,7 +137,8 @@ function toMatch(row) {
   const said = row.stats?.live;
   const feed = row.status !== 'FINISHED' && said?.at > Date.now() - FEED_FRESH ? said : null;
   const r = feed
-    ? { ...row, status: feed.paused ? 'PAUSED' : 'IN_PLAY', home_goals: feed.score[0], away_goals: feed.score[1], stats: feed.details }
+    ? { ...row, status: feed.paused ? 'PAUSED' : 'IN_PLAY', home_goals: feed.score[0], away_goals: feed.score[1],
+      stats: row.stats.missing ? { ...feed.details, missing: row.stats.missing } : feed.details }
     : row;
   const team = (side) => ({
     id: r[side + '_id'], name: r[side + '_short'] || r[side + '_name'], fullName: r[side + '_name'],

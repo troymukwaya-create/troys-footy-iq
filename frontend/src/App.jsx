@@ -74,7 +74,7 @@ function MainApp() {
 
   // ─── Mobile tab routing via URL search params ─────────────────
   const [searchParams, setSearchParams] = useSearchParams();
-  const mobileTab = searchParams.get('tab') ?? 'home';
+  const mobileTab = ['leagues', 'ai'].find((t) => t === searchParams.get('tab')) ?? 'home';
   const teamParam = searchParams.get('team');
   const matchParam = searchParams.get('match');
   // League filter is URL state (?league=PL) so Back/Forward + swipe can undo it.
@@ -376,7 +376,7 @@ function MainApp() {
         }
         @media (max-width: 1023px) {
           .left-panel { display: ${mobileTab === 'leagues' ? 'flex' : 'none'} !important; width: 100% !important; border-right: none !important; padding-bottom: calc(80px + env(safe-area-inset-bottom) + 8px); }
-          .center-panel { display: ${mobileTab === 'home' || mobileTab === 'match' ? 'flex' : 'none'} !important; width: 100% !important; padding-bottom: calc(80px + env(safe-area-inset-bottom) + 8px); }
+          .center-panel { display: ${mobileTab === 'home' ? 'flex' : 'none'} !important; width: 100% !important; padding-bottom: calc(80px + env(safe-area-inset-bottom) + 8px); }
           .right-panel { display: ${mobileTab === 'ai' ? 'flex' : 'none'} !important; width: 100% !important; border-left: none !important; padding-bottom: calc(80px + env(safe-area-inset-bottom) + 8px); }
         }
       `}</style>

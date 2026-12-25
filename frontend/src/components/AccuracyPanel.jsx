@@ -110,6 +110,9 @@ export function AccuracyPanel() {
           <Tile value={`${Math.round(test.scores.exact)}%`} name="exact scores" />
         </div>
         <Compare rows={[['League averages', test.base.brier], ['Our own number', test.own.brier], ['Us, with the odds', test.blend.brier, true], ['Bookmakers', test.market.brier]]} />
+        <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55, marginTop: 16 }}>
+          The odds in this test were a day or two old. With the last odds before kickoff we got {test.late.accuracy}% right (the bookmakers {test.closing.accuracy}%), so we now keep reading them until kickoff.
+        </p>
       </Card>
 
       {factors && (

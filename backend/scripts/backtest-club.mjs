@@ -50,7 +50,7 @@ for (const [code, div] of Object.entries(DIVISIONS)) {
       const pair = [m.home, m.away].sort().join();
       rows.push({
         season: m.season, day, score: m.score, half: m.stats.half, o: resultOf(m.score), odds: m.pre.odds,
-        rates: ratingGoals(ratings, m.home, m.away), market: marketGoals(m.pre), closing: devig(m.close.odds),
+        rates: ratingGoals(ratings, m.home, m.away), market: marketGoals(m.pre), last: m.goals, closing: devig(m.close.odds),
         factors: withForm(s, form, m),
         // Things people swear by. None of them is in the engine: see "popular beliefs" below.
         beliefs: { last: [last[m.home], last[m.away]], season: m.season, bogey: (meetings[pair]?.[m.home] || 0) / ((meetings[pair]?.n || 0) + 4), mondayOrFriday: +[1, 5].includes(new Date(day * 864e5).getUTCDay()) },
@@ -91,6 +91,7 @@ for (const season of tested) {
     const [h, a] = view.topScorelines[0].score.split('-').map(Number);
     judged.push({
       ...r, base, goals: call.goals, ratings: pct(describeCall({ goals: r.rates }).probabilities), own: pct(view.modelProbs), blend: pct(view.probabilities),
+      late: pct(describeCall(predictClub(r.rates, r.factors, r.last, weights)).probabilities), // the same with the last odds before kickoff
       market: devig(r.odds), shown: { score: `${h}-${a}`, exact: h === r.score[0] && a === r.score[1], result: resultOf([h, a]) === r.o, close: view.tooClose },
     });
   }
@@ -104,7 +105,7 @@ const score = (set, key) => {
   const r = set.filter(x => x[key]);
   return { brier: round(mean(r, x => brier(x[key], x.o)), 4), accuracy: round(100 * mean(r, x => +(x[key].indexOf(Math.max(...x[key])) === x.o)), 1), logLoss: round(mean(r, x => -Math.log(x[key][x.o])), 5) };
 };
-const report = (set) => ({ matches: set.length, ...Object.fromEntries(['base', 'ratings', 'own', 'blend', 'market', 'closing'].map(k => [k, score(set, k)])) });
+const report = (set) => ({ matches: set.length, ...Object.fromEntries(['base', 'ratings', 'own', 'blend', 'market', 'late', 'closing'].map(k => [k, score(set, k)])) });
 
 // One unit on every result our own engine rates higher than the bookmakers do, at their average odds.
 const profits = judged.filter(r => r.market).flatMap(r => r.own.flatMap((p, i) => (p > r.market[i] ? [r.o === i ? r.odds[i] - 1 : -1] : [])));
