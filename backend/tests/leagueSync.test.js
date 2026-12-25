@@ -352,9 +352,10 @@ test('the live feed: scores by the minute, statistics and events', options, asyn
   feed = {
     'events/?finished': { count: 3, results: past.map(({ n, a }) => finished(n, a)) },
     'events/live/': { count: 2, events: [live(), live({ id: 7002, home_team_id: 901, away_team_id: 902 })] },
-    'events/7001/stats/': { event_id: 7001, stats: { home: side(61, 12, 5, 6, 1.42), away: side(39, 4, 1, 2, 0.31, 1) } },
+    'events/7001/stats/': { event_id: 7001, stats: { home: side(61, 12, 5, 6, 1.42), away: side(39, 4, 1, 2, 0.31) } }, // the red card is not counted yet
     'events/7001/commentary/': { event_id: 7001, commentary: [
       line('corner', 9, 'home', null), line('goal', 23, 'home', 'B. Saka', { home: 1, away: 0 }), line('red_card', 52, 'away', 'M. Doe'),
+      { ...line('red_card', 55, 'home'), player: { id: null, name: 'A. Coach' } },
     ] },
   };
   // The official source has not even noticed the kickoff.
@@ -379,6 +380,9 @@ test('the live feed: half time, added time, extra time and the final whistle', o
   let m = await as({ period: 'halftime', period_started_at: null });
   assert.deepEqual([m.status, m.live.label, m.live.minute], ['PAUSED', 'Half time', 45]);
   assert.ok(m.stats); // a new score does not wipe the statistics
+  m = await as({ period_started_at: new Date(Date.now() - 70 * 60000).toISOString() }); // right after the break: still the first half's start
+  assert.equal(m.live.label, 'Second half');
+  assert.ok(m.live.minute > 45 && m.live.minute < 90, m.live.minute); // worked out from the kickoff
   m = await as({ period: '1st_half', period_started_at: new Date(Date.now() - 46.5 * 60000).toISOString() });
   assert.deepEqual([m.live.label, m.live.minute], ["45+2'", 45]);
   m = await as({ period: null, period_started_at: null }); // no period said: worked out from the kickoff

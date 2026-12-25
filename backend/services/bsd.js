@@ -18,8 +18,9 @@ const get = async (path, params) =>
   (await client.get(path, { params, headers: { Authorization: `Token ${process.env.BSD_API_KEY}` } })).data;
 
 const LEAGUES = { PL: 1, PPL: 2, PD: 3, SA: 4, BL1: 5, FL1: 6, CL: 7, DED: 10, ELC: 12 };
-const HALVES = { '1st_half': 0, '2nd_half': 45 }; // minutes played before it
-const EVENTS = ['goal', 'penalty_goal', 'own_goal', 'penalty_missed', 'red_card', 'second_yellow_card'];
+const HALVES = { '1st_half': [0, 'First half'], '2nd_half': [45, 'Second half'] }; // minutes played before it
+const SENT_OFF = ['red_card', 'second_yellow_card'];
+const EVENTS = ['goal', 'penalty_goal', 'own_goal', 'penalty_missed', ...SENT_OFF];
 
 /** A league's latest results with their team ids, in the shape pairTeams() reads. */
 export async function fetchFinished(code, since) {
@@ -84,8 +85,10 @@ function clockOf({ status, period, period_started_at: started }) {
   if (period === 'extra_time') return { label: 'Extra time', minute: null };
   if (!started || !(period in HALVES)) return { label: '', minute: 0 };
   // Their own minute can run from the start of the match or of the half: count it ourselves.
-  const end = HALVES[period] + 45;
-  const gone = HALVES[period] + Math.max(1, Math.ceil((Date.now() - new Date(started)) / 60000));
+  const [before, name] = HALVES[period], end = before + 45;
+  const gone = before + Math.max(1, Math.ceil((Date.now() - new Date(started)) / 60000));
+  // Right after the break they still give the first half's start, which would make it the 116th minute.
+  if (gone > end + 15) return { label: name, minute: 0 };
   return { label: gone > end ? `${end}+${gone - end}'` : `${gone}'`, minute: Math.min(gone, end) };
 }
 
@@ -108,10 +111,14 @@ export async function fetchDetails(id) {
     const pair = [stats?.home, stats?.away].map(s => s && read(s));
     return pair.every(Number.isFinite) ? pair : undefined;
   };
+  // A coach who is sent off has no id, and leaves nobody a man short.
+  const events = commentary.filter(l => EVENTS.includes(l.type) && (l.player?.id || !SENT_OFF.includes(l.type)));
+  // During a match the statistics can miss a red card that is already among the events.
+  const reds = ['home', 'away'].map(side => Math.max(stats?.[side]?.red_cards ?? 0, events.filter(l => l.team === side && SENT_OFF.includes(l.type)).length));
   return {
     possession: both(s => s.ball_possession), attempts: both(s => s.total_shots), shots: both(s => s.shots_on_target),
-    corners: both(s => s.corner_kicks), xg: both(s => s.xg?.actual), reds: both(s => s.red_cards ?? 0),
-    events: commentary.filter(l => EVENTS.includes(l.type)).map(l => ({
+    corners: both(s => s.corner_kicks), xg: both(s => s.xg?.actual), reds,
+    events: events.map(l => ({
       type: l.type, side: l.team, player: l.player?.name ?? null, minute: `${l.minute}${l.added_time ? `+${l.added_time}` : ''}'`,
       score: l.score && [l.score.home, l.score.away],
     })),
