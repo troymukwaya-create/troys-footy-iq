@@ -1,5 +1,6 @@
 import React from 'react';
 import { CheckCircle2, XCircle, CircleDot, AlertCircle } from 'lucide-react';
+import { Review } from './MatchWhy.jsx';
 
 // ─── OUR PREDICTION, GRADED ─────────────────────────────────────────
 // The prediction as it stood at kickoff, next to what happened. It is graded
@@ -118,7 +119,7 @@ export function MatchVerdict({ verdict, prob, home, away }) {
           </div>
           {sl?.predicted && (
             <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginTop: 4 }}>
-              Most likely score <strong style={{ ...mono, color: 'var(--text-primary)' }}>{sl.predicted}</strong> ({sl.predictedProb}%)
+              Our score <strong style={{ ...mono, color: 'var(--text-primary)' }}>{sl.predicted}</strong> ({sl.predictedProb}%)
             </div>
           )}
         </div>
@@ -152,6 +153,8 @@ export function MatchVerdict({ verdict, prob, home, away }) {
           <HitChip key={i} hit={c.hit}>{c.label} ({Math.round(c.prob)}%)</HitChip>
         ))}
       </div>
+
+      <Review review={verdict.review} />
 
       {/* Brier — the score we keep on ourselves */}
       {verdict.brier != null && (

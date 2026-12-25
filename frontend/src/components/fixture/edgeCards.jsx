@@ -1,5 +1,5 @@
 // ─── MARKET CARDS ───────────────────────────────────────────────────
-// Our chance next to the bookmakers' chance, and the ready-made slip. We show
+// Our own number next to the bookmakers' chance, and the ready-made slip. We show
 // the gap and never call it value: backing every result we rated higher than the
 // bookmakers did lost money in the backtest (backend/config/clubBacktest.json).
 
@@ -42,7 +42,7 @@ export function GapRow({ c, onClick }) {
         <span style={{ display: 'block', fontSize: 11.5, color: T.t3, margin: '2px 0 11px', ...clip }}>v {c.opponent} · {c.when}</span>
         <GapBar ours={c.ours} market={c.market} color={c.color} />
         <span style={{ display: 'flex', justifyContent: 'space-between', marginTop: 9, ...num(11, 500), color: T.t2 }}>
-          <span>Us {c.ours.toFixed(1)}%</span>
+          <span>Our number {c.ours.toFixed(1)}%</span>
           <span>Bookmakers {c.market.toFixed(1)}%</span>
         </span>
       </span>

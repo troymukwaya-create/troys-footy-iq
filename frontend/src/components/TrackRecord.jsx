@@ -49,6 +49,7 @@ export default function TrackRecord({ onSelect }) {
                   <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4 }}>
                     We said {said}, {saidPct}%{r.prediction_correct ? '' : `, and gave ${happened} ${happenedPct}%`}{r.grade?.scoreline?.tier === 'EXACT' ? ', and had the exact score' : ''}. <span style={{ whiteSpace: 'nowrap' }}>{new Date(r.match_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>
                   </span>
+                  {r.review && <span style={{ display: 'block', fontSize: 12.5, marginTop: 2 }}>{r.review}</span>}
                 </span>
                 <span style={{ fontSize: 12.5, fontWeight: 600, color, flexShrink: 0 }}>{name}</span>
               </button>

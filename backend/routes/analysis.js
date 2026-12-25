@@ -7,9 +7,11 @@ import axios from 'axios';
 import { CHAT_MODEL } from '../config/models.js';
 import { safeQuery } from '../db/index.js';
 import { getMatches, recordOf } from '../services/matchStore.js';
+import { syncLiveMatch } from '../jobs/leagueSync.js';
 import { computeConfidence, computeDataSufficiency } from '../services/probabilityEngine.js';
 import { buildPostMatchReport } from '../services/postMatchReport.js';
-import { buildReasoning } from '../engine/reasoning.js';
+import { explain } from '../engine/reasoning.js';
+import { reviewOf } from '../engine/clubReview.js';
 import { cacheFor, freshFor } from '../services/cdnCache.js';
 
 const router = express.Router();
@@ -34,9 +36,11 @@ async function buildAnalysis(matchId) {
   const homeStats = recordOf(homeTeam.id, homeLast), awayStats = recordOf(awayTeam.id, awayLast);
   const h2h = headToHead(homeTeam.id, meetings);
   const analysis = { match, dataQuality: 'COMPLETE', dataIssues: [], probability, homeStats, awayStats, h2h, ai: null, generatedAt: new Date() };
+  if (probability) probability.why = explain({ home: homeTeam.name, away: awayTeam.name, call: probability });
 
   if (match.status === 'FINISHED') return { ...analysis, ...await buildPostMatchReport(found) };
-  if (['IN_PLAY', 'PAUSED'].includes(match.status)) analysis.status = 'LIVE';
+  analysis.lastTime = { home: lastTime(homeTeam.id, homeLast), away: lastTime(awayTeam.id, awayLast) };
+  if (match.live) analysis.status = 'LIVE';
   if (!probability) return analysis;
 
   const evidence = { homeMatches: homeStats?.played ?? 0, awayMatches: awayStats?.played ?? 0 };
@@ -44,9 +48,23 @@ async function buildAnalysis(matchId) {
   probability.confidence = computeConfidence(probability.probabilities, {
     dataQuality: 'FULL', dataSufficiency: computeDataSufficiency(evidence.homeMatches, evidence.awayMatches),
   });
-  probability.reasoning = buildReasoning({ homeName: homeTeam.name, awayName: awayTeam.name, prediction: probability, homeStats, awayStats, h2h });
   analysis.ai = summarise(match, probability, homeStats, awayStats, h2h);
   return analysis;
+}
+
+/** What became of the last prediction we made for a team. `matches`: its latest ones, newest first. */
+function lastTime(teamId, matches) {
+  for (const match of matches) {
+    const review = reviewOf(match);
+    if (!review) continue;
+    const side = match.homeTeam.id === teamId ? 'home' : 'away';
+    return {
+      match: { id: match.id, date: match.date, home: match.homeTeam.name, away: match.awayTeam.name, score: match.score },
+      chance: Math.round(match.probability.probabilities[side]),
+      ...review, learned: review.learned.find(l => l.side === side)?.text ?? null,
+    };
+  }
+  return null;
 }
 
 /** Earlier meetings, seen from the home side of the match at hand. */
@@ -63,6 +81,7 @@ function headToHead(homeId, meetings) {
 }
 
 router.get('/:matchId', async (req, res) => {
+  await syncLiveMatch(req.params.matchId);
   const analysis = await buildAnalysis(req.params.matchId);
   if (!analysis) return res.status(404).json({ error: true, message: 'Match not found' });
   cacheFor(res, freshFor([analysis.match])).json(analysis);
@@ -109,7 +128,7 @@ DATE: ${match.date || 'TBD'}
 POISSON MODEL OUTPUT:
 - Win probabilities: ${home} ${prob.probabilities.home}% | Draw ${prob.probabilities.draw}% | ${away} ${prob.probabilities.away}%
 - Expected goals: ${home} ${prob.expectedGoals.home} | ${away} ${prob.expectedGoals.away} | Total ${prob.expectedGoals.total}
-- Most likely scoreline: ${prob.topScorelines?.[0]?.score || 'N/A'} (${prob.topScorelines?.[0]?.probability || 0}%)
+- Our scoreline: ${prob.topScorelines?.[0]?.score || 'N/A'} (${prob.topScorelines?.[0]?.probability || 0}%)
 - Over 2.5 Goals: ${prob.overUnder.over25}% | Under 2.5: ${prob.overUnder.under25}%
 - BTTS Yes: ${prob.btts.yes}% | BTTS No: ${prob.btts.no}%
 - Risk Level: ${prob.riskLevel}
@@ -166,7 +185,7 @@ function summarise({ homeTeam, awayTeam }, prob, homeStats, awayStats, h2h) {
       homeStats && average(homeTeam, homeStats),
       awayStats && average(awayTeam, awayStats),
       h2h.totalMatches > 0 && `Last ${h2h.totalMatches} meetings: ${homeTeam.name} won ${h2h.homeWins}, ${awayTeam.name} won ${h2h.awayWins}, ${h2h.draws} drawn`,
-      `Most likely score: ${prob.topScorelines[0].score} (${prob.topScorelines[0].probability}%)`,
+      `Our score: ${prob.topScorelines[0].score} (${prob.topScorelines[0].probability}%)`,
     ].filter(Boolean),
     riskReasoning: `The most likely result has a ${Math.max(home, draw, away)}% chance, so we call this ${prob.riskLevel.toLowerCase()} risk.`,
     confidence: Math.round(prob.confidence.score),

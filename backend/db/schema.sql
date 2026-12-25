@@ -654,6 +654,7 @@ ON CONFLICT (code) DO NOTHING;
 ALTER TABLE teams ADD COLUMN IF NOT EXISTS tla VARCHAR(5);      -- three-letter code, e.g. ARS
 ALTER TABLE fixtures ADD COLUMN IF NOT EXISTS matchday INT;
 ALTER TABLE fixtures ADD COLUMN IF NOT EXISTS stage VARCHAR(30);  -- REGULAR_SEASON, LAST_16, FINAL...
+ALTER TABLE fixtures ADD COLUMN IF NOT EXISTS stats JSONB;        -- shots, xG, cards, and what the engine learned
 CREATE INDEX IF NOT EXISTS idx_fixtures_home ON fixtures(home_team_id);
 CREATE INDEX IF NOT EXISTS idx_fixtures_away ON fixtures(away_team_id);
 

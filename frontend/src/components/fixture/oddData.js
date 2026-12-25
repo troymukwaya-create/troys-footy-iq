@@ -33,7 +33,7 @@ export function teamCode(name) {
 // The three chances as whole numbers that add up to 100: both teams keep their
 // own rounding and the draw takes the leftover point (engine/grading.js does the same).
 export function chances(p) {
-  const home = Math.round(p.home), away = Math.round(p.away);
+  const home = Math.round(p.home), away = Math.min(100 - home, Math.round(p.away));
   return { home, draw: 100 - home - away, away };
 }
 
@@ -79,17 +79,25 @@ export function verdict(prob, score) {
 }
 
 // One plain sentence about what the numbers say. The bar next to it has the percentages.
-export function matchRead({ prob, home, away, over25 }) {
+export function matchRead({ prob, home, away, over25, tooClose }) {
   if (!prob) return null;
   const pick = pickOutcome(prob);
   const [team, p] = pick === 'away' ? [away, prob.away] : [home, prob.home];
-  const lead = pick === 'draw' ? 'A draw is the likeliest single result'
+  const lead = tooClose ? 'Too close to call'
+    : pick === 'draw' ? 'A draw is the likeliest single result'
     : p >= 65 ? `${team} are strong favourites`
     : p >= 50 ? `${team} are favourites, but fail to win ${100 - p} times in 100`
-    : p >= 42 ? `${team} are slight favourites`
-    : 'Little between them';
+    : `${team} are slight favourites`;
   const goals = over25 >= 57 ? '. Goals look likely' : over25 != null && over25 <= 43 ? '. Goals look scarce' : '';
   return lead + goals;
+}
+
+// The line under a card's bar: what we expect, or what has changed since kickoff.
+export function cardText(v) {
+  if (v.state !== 'live') return `${matchRead(v)}. ${v.tooClose ? 'Likeliest score' : 'Our score:'} ${v.ourScore}.`;
+  if (!v.now) return 'Our chances before kickoff.';
+  const pick = pickOutcome(v.prob);
+  return `Chances now. Before kickoff we gave ${{ home: v.home, draw: 'the draw', away: v.away }[pick]} ${v.prob[pick]}%.`;
 }
 
 // Map the app's real fixture shape onto the design's state-view (`v`) that the
@@ -126,7 +134,10 @@ export function fixtureView(fixture) {
     risk: (fixture.probability?.riskLevel || '').toUpperCase() || null,
     over25: fixture.probability?.overUnder?.over25,
     score,
-    minute: fixture.minute,
+    clock: fixture.live?.label || null,
+    now: fixture.live?.chances ? chances(fixture.live.chances) : null,
+    ourScore: fixture.probability?.topScorelines?.[0]?.score || null,
+    tooClose: !!fixture.probability?.tooClose,
     homeForm: fixture.homeTeam?.form || fixture.homeForm || null,
     awayForm: fixture.awayTeam?.form || fixture.awayForm || null,
     homeCrest: (!national && fixture.homeTeam?.crest) || null,

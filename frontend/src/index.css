@@ -309,6 +309,27 @@
   .compare .ours th, .compare .ours td { color: #fff; font-weight: 700; }
   .compare .ours .bar { background: var(--accent); }
 
+  /* How a prediction came about: levels in white, what moved them in between */
+  .why { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.45; }
+  .why th, .why td { padding: 8px 0; text-align: left; vertical-align: baseline; font-weight: 400; color: var(--text-secondary); }
+  .why td:last-child { width: 58px; text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .why td:nth-child(2) { width: clamp(46px, 13vw, 120px); padding-left: 10px; vertical-align: middle; }
+  .why .level th, .why .level td { color: var(--text-primary); font-weight: 600; }
+  .why .level:not(:first-child) th, .why .level:not(:first-child) td { border-top: 1px solid var(--border-default); }
+  .why .final th, .why .final td { font-size: 15px; font-weight: 800; }
+  /* Bars that grow from the middle: right for more, left for less */
+  .shift { position: relative; display: block; height: 10px; background: linear-gradient(var(--border-strong), var(--border-strong)) center / 1px 100% no-repeat; }
+  .shift > span { position: absolute; top: 0; bottom: 0; min-width: 2px; }
+  .shift > .up { left: 50%; border-radius: 0 4px 4px 0; background: var(--success); }
+  .shift > .down { right: 50%; border-radius: 4px 0 0 4px; background: var(--danger); }
+  .shift > .unsure { background: #6B7380; }
+  .why .group th { padding: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--text-primary); }
+  .why tbody + tbody .group th { padding-top: 22px; }
+  .why.effects td:nth-child(2) { width: clamp(76px, 24vw, 260px); }
+  .reasons { display: grid; gap: 7px; font-size: 13.5px; line-height: 1.5; color: var(--text-secondary); }
+  .text-link { font-size: 14px; font-weight: 700; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 4px; }
+  .text-link:hover { text-decoration-color: currentColor; }
+
   .result-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 6px; text-align: left; border-radius: var(--radius-md); }
   .result-row:hover { background: rgba(255,255,255,0.04); }
   .name-short { display: none; }
@@ -493,10 +514,12 @@
   background: #121317; border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
 }
 .mobile-nav button {
-  display: flex; flex-direction: column; align-items: center; gap: 3px; width: 84px; padding: 7px 0 6px; border-radius: 13px;
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; width: 84px; padding: 7px 0 6px; border-radius: 13px;
   font-size: 11.5px; font-weight: 600; color: var(--text-secondary); transition: color 0.18s ease, background-color 0.18s ease;
 }
 .mobile-nav button[aria-current] { color: #fff; background: rgba(192, 57, 43, 0.24); }
 .mobile-nav button[aria-current] svg { color: #E4604F; }
 .mobile-nav button:active { background: rgba(255, 255, 255, 0.08); }
+.mobile-nav .count { position: absolute; top: 4px; right: 9px; }
 @media (min-width: 1024px) { .mobile-nav { display: none; } }
+@media (max-width: 1023px) { .slip { order: -1; } } /* a slip with picks opens the Odds tab */

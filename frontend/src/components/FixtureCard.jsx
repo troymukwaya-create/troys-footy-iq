@@ -1,7 +1,6 @@
 import React from 'react';
 import { T, num, label, VersusHero, ProbViz, RiskPill, VerdictPill } from './fixture/primitives.jsx';
 import { fixtureView } from './fixture/oddData.js';
-import { scorelineSummary } from '../lib/scoreline.js';
 import OrbitMark from './OrbitMark.jsx';
 
 /**
@@ -18,17 +17,10 @@ import OrbitMark from './OrbitMark.jsx';
  */
 const TWEAKS = { probViz: 'split', density: 5, colorMode: 'nation', accent: T.accent };
 
-// Only headline one score when there is a clear favourite, otherwise show the two likeliest.
-function LikelyScore({ prob }) {
-  const { confident, score, spread } = scorelineSummary(prob);
-  const scores = confident ? [score] : spread.slice(0, 2).map((s) => s.score);
-  return <span title="Likeliest score" style={{ ...num(11, 600), color: T.t2, whiteSpace: 'nowrap' }}>{scores.join(' or ')}</span>;
-}
-
-function Ticket({ v, t, isSelected, fixtureProb }) {
+function Ticket({ v, t, isSelected }) {
   const accent = t.accent;
   const stubText = v.state === 'settled' ? 'Full time'
-    : v.state === 'live' ? (v.minute ? `Live ${v.minute}'` : 'Live')
+    : v.state === 'live' ? v.clock || 'Live'
     : v.kickoff;
   // The notch "punches" through to the colour sitting behind the card (the
   // sidebar / panel surface), selling the ticket illusion.
@@ -64,7 +56,7 @@ function Ticket({ v, t, isSelected, fixtureProb }) {
 
           {v.prob && (
             <ProbViz
-              prob={v.prob} mode={t.probViz} colorMode={t.colorMode}
+              prob={v.now || v.prob} mode={t.probViz} colorMode={t.colorMode}
               homeColor={v.pal.home.bar} awayColor={v.pal.away.bar}
               density={t.density} score={v.score} state={v.state} accent={accent} names={[v.homeCode, v.awayCode]}
             />
@@ -73,11 +65,11 @@ function Ticket({ v, t, isSelected, fixtureProb }) {
           <div style={{ marginTop: v.prob ? 11 : 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             {v.state === 'settled' && v.score && v.prob
               ? <VerdictPill prob={v.prob} score={v.score} small />
-              : v.prob
+              : v.prob && v.state === 'upcoming'
                 ? <RiskPill level={v.risk} small />
-                : <span style={{ ...label(8.5), color: T.t3 }}>{v.state === 'settled' ? 'Full time' : v.kickoff}</span>}
+                : <span style={{ ...label(8.5), color: T.t3 }}>{v.state === 'settled' ? 'Full time' : v.now ? 'Chances now' : v.prob ? 'Before kickoff' : v.kickoff}</span>}
 
-            {v.state !== 'settled' && fixtureProb && <LikelyScore prob={fixtureProb} />}
+            {v.state === 'upcoming' && v.ourScore && <span title={v.tooClose ? 'Likeliest score' : 'Our score'} style={{ ...num(12, 600), color: T.t1, whiteSpace: 'nowrap' }}>{v.ourScore}</span>}
           </div>
         </div>
       </div>
@@ -120,7 +112,7 @@ export function FixtureCard({ fixture, isSelected, onClick, onMouseEnter }) {
       className={`match-card match-tile ${isSelected ? 'active' : ''}`}
       style={{ display: 'block', width: '100%', textAlign: 'left', marginBottom: 8, borderRadius: 12, containIntrinsicSize: 'auto 196px' }}
     >
-      <Ticket v={v} t={TWEAKS} isSelected={isSelected} fixtureProb={fixture.probability} />
+      <Ticket v={v} t={TWEAKS} isSelected={isSelected} />
     </button>
   );
 }

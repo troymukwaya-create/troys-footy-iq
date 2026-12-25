@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { MarketsPanel } from './MarketsPanel.jsx';
 import { ShareCallButton } from './ShareCallButton.jsx';
-import { MatchEvidence } from './MatchEvidence.jsx';
+import { MatchStats } from './MatchStats.jsx';
+import { OurCall, Why, LastTime } from './MatchWhy.jsx';
 import { MatchVerdict } from './MatchVerdict.jsx';
 import FlagBleed from './FlagBleed.jsx';
 import { VersusHero, T } from './fixture/primitives.jsx';
@@ -19,10 +20,11 @@ export function MatchAnalysisPanel({ fixture, analysis, isLoading, isError, onRe
   if (!fixture) return null;
 
   const { probability: prob, homeStats, awayStats, h2h } = analysis || {};
-  const v = { ...fixtureView(fixture), homeForm: homeStats?.form || null, awayForm: awayStats?.form || null };
+  // Once loaded, the analysis is the fresher of the two: it is asked for again every minute during play.
+  const v = { ...fixtureView({ ...fixture, ...analysis?.match, probability: prob || fixture.probability }), homeForm: homeStats?.form || null, awayForm: awayStats?.form || null };
   const { home, away } = v;
   const homeColor = v.pal.home.bar, awayColor = v.pal.away.bar;
-  const p = v.prob;
+  const p = v.now || v.prob;
 
   return (
     <article style={{ padding: 'clamp(12px, 4vw, 24px)' }}>
@@ -45,7 +47,7 @@ export function MatchAnalysisPanel({ fixture, analysis, isLoading, isError, onRe
           <p style={{ textAlign: 'center', fontSize: 13, color: 'var(--text-secondary)', marginTop: 6 }}>{v.when}</p>
           {p && (
             <div style={{ marginTop: 18 }}>
-              {v.state !== 'upcoming' && <p style={{ textAlign: 'center', fontSize: 12, color: 'var(--text-tertiary)', marginBottom: 12 }}>Our chances at kickoff</p>}
+              {v.state !== 'upcoming' && <p style={{ textAlign: 'center', fontSize: 12.5, fontWeight: v.now ? 700 : 400, color: v.now ? 'var(--text-primary)' : 'var(--text-tertiary)', marginBottom: 12 }}>{v.now ? 'Chances now' : 'Our chances at kickoff'}</p>}
               <div style={{ display: 'flex', height: 12, gap: 3 }} aria-hidden>
                 {[[p.home, homeColor], [p.draw, '#4B525D'], [p.away, awayColor]].map(([x, c], i) => <div key={i} style={{ flexGrow: x, flexBasis: 0, background: c, borderRadius: 3 }} />)}
               </div>
@@ -57,6 +59,7 @@ export function MatchAnalysisPanel({ fixture, analysis, isLoading, isError, onRe
                   </div>
                 ))}
               </div>
+              {v.now && <p style={{ textAlign: 'center', fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 14 }}>Before kickoff: {home} {v.prob.home}%, draw {v.prob.draw}%, {away} {v.prob.away}%</p>}
             </div>
           )}
         </div>
@@ -80,8 +83,8 @@ export function MatchAnalysisPanel({ fixture, analysis, isLoading, isError, onRe
           </div>
           <div role="tabpanel" id="match-panel" aria-labelledby={`tab-${tab}`} key={tab} className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {tab === 'analysis' && (prob
-              ? <Prediction analysis={analysis} home={home} away={away} homeColor={homeColor} awayColor={awayColor} />
-              : <NoPrediction fixture={fixture} analysis={analysis} />)}
+              ? <Prediction analysis={analysis} v={v} homeColor={homeColor} awayColor={awayColor} />
+              : <><NoPrediction fixture={fixture} analysis={analysis} /><MatchStats stats={analysis.match.stats} live={v.state === 'live'} home={home} away={away} homeColor={homeColor} awayColor={awayColor} /></>)}
             {tab === 'stats' && <FormTab home={home} away={away} homeStats={homeStats} awayStats={awayStats} />}
             {tab === 'h2h' && <Meetings h2h={h2h} home={home} away={away} homeColor={homeColor} awayColor={awayColor} />}
             {tab === 'markets' && <MarketsPanel fixture={fixture} />}
@@ -92,16 +95,19 @@ export function MatchAnalysisPanel({ fixture, analysis, isLoading, isError, onRe
   );
 }
 
-function Prediction({ analysis, home, away, homeColor, awayColor }) {
-  const { probability: prob, verdict, homeStats, awayStats, ai } = analysis;
+function Prediction({ analysis, v, homeColor, awayColor }) {
+  const { probability: prob, verdict, ai } = analysis;
+  const { home, away } = v;
   const [riskClass, riskName] = RISK[prob.riskLevel] || RISK.HIGH;
-  const xg = prob.expectedGoals;
+  const xg = prob.expectedGoals, live = v.state === 'live';
   return (
     <>
-      {verdict
-        ? <MatchVerdict verdict={verdict} prob={prob} home={home} away={away} />
-        : <Why reasoning={prob.reasoning} homeColor={homeColor} awayColor={awayColor} />}
-      <MatchEvidence prob={prob} over={!!verdict} home={home} away={away} homeColor={homeColor} awayColor={awayColor} homeStats={homeStats} awayStats={awayStats} />
+      {verdict && <MatchVerdict verdict={verdict} prob={prob} home={home} away={away} />}
+      <MatchStats stats={analysis.match.stats} live={live} home={home} away={away} homeColor={homeColor} awayColor={awayColor} />
+      {live && <h2 style={{ fontSize: 15, fontWeight: 700, margin: '10px 2px 0' }}>What we said before kickoff</h2>}
+      {!verdict && <OurCall prob={prob} v={v} />}
+      <Why why={prob.why} home={home} away={away} over={!!verdict} />
+      <LastTime lastTime={analysis.lastTime} home={home} away={away} />
       <Scores list={prob.topScorelines} actual={verdict?.scoreline?.actual} />
       <section className="card" style={{ padding: 18 }}>
         <h3 className="section-title">Goals</h3>
@@ -115,7 +121,7 @@ function Prediction({ analysis, home, away, homeColor, awayColor }) {
             .filter(([, x]) => x != null).map(([name, x]) => <ChanceBar key={name} name={name} value={x} />)}
         </div>
       </section>
-      {!verdict && ai?.riskReasoning && (
+      {!verdict && !live && ai?.riskReasoning && (
         <section className={riskClass} style={{ borderRadius: 'var(--radius-lg)', padding: '14px 18px' }}>
           <h3 style={{ fontSize: 13.5, fontWeight: 700 }}>{riskName}</h3>
           <p style={{ fontSize: 13, color: 'var(--text-primary)', marginTop: 4 }}>{ai.riskReasoning}</p>
@@ -146,33 +152,16 @@ function NoPrediction({ fixture, analysis }) {
   );
 }
 
-function Why({ reasoning, homeColor, awayColor }) {
-  if (!reasoning?.reasons?.length) return null;
-  return (
-    <section className="card" style={{ padding: 18 }}>
-      <h3 style={{ fontSize: 16, fontWeight: 800, marginBottom: 14 }}>{reasoning.headline}</h3>
-      <ul style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
-        {reasoning.reasons.map((r) => (
-          <li key={r.text} style={{ display: 'flex', alignItems: 'flex-start', gap: 11, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-            <span aria-hidden style={{ width: 8, height: 8, borderRadius: 2, marginTop: 6, flexShrink: 0, background: { home: homeColor, away: awayColor }[r.favors] || '#4B525D' }} />
-            {r.text}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 function Scores({ list, actual }) {
   if (!list?.length) return null;
   return (
     <section className="card" style={{ padding: 18 }}>
-      <h3 className="section-title">{actual ? 'Likely scores, with the final score marked' : 'Likely scores'}</h3>
+      <h3 className="section-title">{actual ? 'Likely scores, with the final score marked' : 'Likely scores, ours first'}</h3>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(72px, 1fr))', gap: 8 }}>
-        {list.map((s) => {
-          const hit = s.score === actual;
+        {list.map((s, i) => {
+          const hit = s.score === actual, ours = !actual && i === 0;
           return (
-            <div key={s.score} style={{ padding: '10px 4px 9px', textAlign: 'center', borderRadius: 8, background: hit ? 'var(--success-muted)' : `rgba(255,255,255,${(0.025 + Math.min(s.probability / 15, 1) * 0.07).toFixed(3)})`, border: '1px solid ' + (hit ? 'var(--success)' : 'transparent') }}>
+            <div key={s.score} style={{ padding: '10px 4px 9px', textAlign: 'center', borderRadius: 8, background: hit ? 'var(--success-muted)' : `rgba(255,255,255,${(0.025 + Math.min(s.probability / 15, 1) * 0.07).toFixed(3)})`, border: '1px solid ' + (hit ? 'var(--success)' : ours ? 'var(--accent)' : 'transparent') }}>
               <div style={{ ...mono, fontSize: 16, fontWeight: 600 }}>{s.score}</div>
               <div style={{ ...mono, fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>{s.probability}%</div>
             </div>

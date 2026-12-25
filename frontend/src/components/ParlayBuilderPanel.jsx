@@ -45,7 +45,7 @@ export function ParlayBuilderPanel() {
   };
 
   return (
-    <section style={{ padding: 16, borderTop: '1px solid var(--border-subtle)' }}>
+    <section className="slip" style={{ padding: 16, borderTop: '1px solid var(--border-subtle)' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
         <RailHead title={`Your slip (${legs.length})`} />
         <button type="button" className="link-btn" onClick={clearParlay}>Clear all</button>

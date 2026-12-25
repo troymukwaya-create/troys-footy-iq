@@ -27,6 +27,7 @@ function soften(img) {
 export default function SoftBadge({ src, style }) {
   const canvas = useRef(null);
   const paint = (e) => {
+    if (!canvas.current) return; // the page was left before the badge arrived
     const ctx = canvas.current.getContext('2d');
     ctx.clearRect(0, 0, SIZE, SIZE);
     ctx.drawImage(soften(e.currentTarget), 0, 0);

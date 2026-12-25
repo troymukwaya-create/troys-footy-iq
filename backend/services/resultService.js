@@ -7,6 +7,7 @@ import { safeQuery, isDbAvailable, getClient } from '../db/index.js';
 import * as fd from './footballdata.js';
 import apisports from './apisports.js';
 import { gradeRow } from '../engine/grading.js';
+import { reviewMatch } from '../engine/clubReview.js';
 import { LOCKED_MODEL_VERSIONS } from './wcDisplayPrediction.js';
 
 /**
@@ -251,7 +252,7 @@ export async function getRecentResults(limit = 20) {
       h.logo_url AS home_crest, a.logo_url AS away_crest, h.tla AS home_tla, a.tla AS away_tla,
       f.home_goals, f.away_goals, f.ft_home_goals, f.ft_away_goals,
       f.decided_by, f.pen_home_goals, f.pen_away_goals, f.decided_winner,
-      f.match_date
+      f.match_date, f.ht_home, f.ht_away, f.stats, p.features->'goals' AS goals
     FROM model_performance mp
     JOIN predictions p ON mp.prediction_id = p.id
     LEFT JOIN fixtures f ON mp.fixture_id = f.id
@@ -265,7 +266,15 @@ export async function getRecentResults(limit = 20) {
   // renders the same honest grade instead of the crude prediction_correct
   // binary. Outcome-only here (scoreline lives on the analysis verdict);
   // prediction_correct is preserved for back-compat and aggregate accuracy.
-  return (result?.rows || []).map((row) => ({ ...row, grade: gradeRow(row) }));
+  return (result?.rows || []).map(({ stats, goals, ht_home, ht_away, ...row }) => ({
+    ...row,
+    grade: gradeRow(row),
+    review: goals && reviewMatch({
+      home: row.home_team, away: row.away_team, goals, stats,
+      probabilities: { home: row.prob_home, draw: row.prob_draw, away: row.prob_away },
+      score: [row.ft_home_goals ?? row.home_goals, row.ft_away_goals ?? row.away_goals], half: ht_home == null ? null : [ht_home, ht_away],
+    }).title,
+  }));
 }
 
 // ─── Metrics Computation ────────────────────────────────────────────

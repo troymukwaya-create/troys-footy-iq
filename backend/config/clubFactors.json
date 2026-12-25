@@ -1,0 +1,231 @@
+{
+ "seasons": [
+  "1314",
+  "2627"
+ ],
+ "matches": 36101,
+ "alone": {
+  "level": [
+   -0.003,
+   0.0099
+  ],
+  "chances": 0.1782,
+  "leaky": 0.1914,
+  "form": 0.0373,
+  "rivalForm": -0.0467,
+  "rivalIdle": 0.1197,
+  "mustWin": 0.0308,
+  "europe": -0.0309,
+  "afterBreak": -0.0256,
+  "rivalTired": -0.0184,
+  "crowded": -0.0249,
+  "spring": 0.0136,
+  "winter": -0.0135,
+  "rating": 0
+ },
+ "withOdds": {
+  "level": [
+   -0.0065,
+   0.0086
+  ],
+  "chances": 0.0208,
+  "leaky": 0.0258,
+  "form": -0.0486,
+  "rivalForm": 0.0336,
+  "rivalIdle": 0.0055,
+  "mustWin": -0.0066,
+  "europe": -0.0138,
+  "afterBreak": -0.0208,
+  "rivalTired": -0.0218,
+  "crowded": -0.0138,
+  "spring": 0.0105,
+  "winter": -0.0048,
+  "rating": 0.0301
+ },
+ "effects": [
+  {
+   "key": "chances",
+   "percent": 2,
+   "z": 6.7,
+   "sides": 72202
+  },
+  {
+   "key": "leaky",
+   "percent": 2.1,
+   "z": 6.8,
+   "sides": 72202
+  },
+  {
+   "key": "form",
+   "percent": 0.8,
+   "z": 2.5,
+   "sides": 72202
+  },
+  {
+   "key": "rivalForm",
+   "percent": -1,
+   "z": -3.1,
+   "sides": 72202
+  },
+  {
+   "key": "rivalIdle",
+   "percent": 12.7,
+   "z": 7,
+   "sides": 2515
+  },
+  {
+   "key": "mustWin",
+   "percent": 3.1,
+   "z": 2.2,
+   "sides": 4764
+  },
+  {
+   "key": "europe",
+   "percent": -3,
+   "z": -2.1,
+   "sides": 2658
+  },
+  {
+   "key": "afterBreak",
+   "percent": -2.5,
+   "z": -2.7,
+   "sides": 9120
+  },
+  {
+   "key": "rivalTired",
+   "percent": -1.8,
+   "z": -1.9,
+   "sides": 9080
+  },
+  {
+   "key": "crowded",
+   "percent": -2.5,
+   "z": -1.1,
+   "sides": 1207
+  },
+  {
+   "key": "spring",
+   "percent": 1.4,
+   "z": 1.3,
+   "sides": 13542
+  },
+  {
+   "key": "winter",
+   "percent": -1.3,
+   "z": -1.9,
+   "sides": 23234
+  }
+ ],
+ "corrections": [
+  {
+   "key": "chances",
+   "percent": 0.2,
+   "z": 1.1,
+   "sides": 72202
+  },
+  {
+   "key": "leaky",
+   "percent": 0.3,
+   "z": 1.3,
+   "sides": 72202
+  },
+  {
+   "key": "form",
+   "percent": -1,
+   "z": -3.7,
+   "sides": 72202
+  },
+  {
+   "key": "rivalForm",
+   "percent": 0.7,
+   "z": 2.5,
+   "sides": 72202
+  },
+  {
+   "key": "rivalIdle",
+   "percent": 0.5,
+   "z": 0.4,
+   "sides": 2515
+  },
+  {
+   "key": "mustWin",
+   "percent": -0.7,
+   "z": -0.5,
+   "sides": 4764
+  },
+  {
+   "key": "europe",
+   "percent": -1.4,
+   "z": -1.1,
+   "sides": 2658
+  },
+  {
+   "key": "afterBreak",
+   "percent": -2.1,
+   "z": -2.3,
+   "sides": 9120
+  },
+  {
+   "key": "rivalTired",
+   "percent": -2.2,
+   "z": -2.4,
+   "sides": 9080
+  },
+  {
+   "key": "crowded",
+   "percent": -1.4,
+   "z": -0.8,
+   "sides": 1207
+  },
+  {
+   "key": "spring",
+   "percent": 1.1,
+   "z": 1.1,
+   "sides": 13542
+  },
+  {
+   "key": "winter",
+   "percent": -0.5,
+   "z": -0.7,
+   "sides": 23234
+  },
+  {
+   "key": "rating",
+   "percent": 0.3,
+   "z": 1.4,
+   "sides": 72202
+  }
+ ],
+ "beliefs": [
+  {
+   "key": "afterRedCard",
+   "percent": -0.1,
+   "z": -0.1,
+   "sides": 6037
+  },
+  {
+   "key": "afterHeavyDefeat",
+   "percent": -3.1,
+   "z": -2.5,
+   "sides": 5610
+  },
+  {
+   "key": "afterBigWin",
+   "percent": 1.3,
+   "z": 1.2,
+   "sides": 5611
+  },
+  {
+   "key": "bogeyTeam",
+   "percent": 0.2,
+   "z": 0.8,
+   "sides": 72202
+  },
+  {
+   "key": "mondayOrFriday",
+   "percent": -0.3,
+   "z": -0.3,
+   "sides": 8592
+  }
+ ]
+}

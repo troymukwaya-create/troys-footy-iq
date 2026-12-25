@@ -19,7 +19,7 @@ function factorial(n) {
 /**
  * Standard Poisson PMF: P(X=k) = (λ^k * e^(-λ)) / k!
  */
-function poissonPMF(k, lambda) {
+export function poissonPMF(k, lambda) {
   if (!isFinite(lambda) || lambda <= 0 || k < 0) return 0;
   // Use log-space for numerical stability with large k
   const result = Math.exp(k * Math.log(lambda) - lambda - Math.log(factorial(k)));

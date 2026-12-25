@@ -13,14 +13,14 @@ const FINISHED = ['FINISHED'], OPEN = ['SCHEDULED', 'IN_PLAY', 'PAUSED'];
 const from = (ms) => new Date(Date.now() + ms);
 
 /** A match as the lists need it: the prediction cut down to what a card shows. */
-export function toCard(match) {
+export function toCard({ stats, ...match }) {
   const p = match.probability;
   return {
     ...match,
     probability: p && {
-      riskLevel: p.riskLevel, probabilities: p.probabilities, topScorelines: p.topScorelines.slice(0, 2),
-      overUnder: { over25: p.overUnder.over25 }, btts: p.btts,
-      model: p.model, valueEdges: p.valueEdges, odds: p.odds, locked: p.locked,
+      riskLevel: p.riskLevel, probabilities: p.probabilities, topScorelines: p.topScorelines.slice(0, 2), tooClose: p.tooClose,
+      overUnder: { over25: p.overUnder.over25 }, btts: p.btts, model: p.model, locked: p.locked,
+      odds: p.odds, modelProbs: p.modelProbs, marketProbs: p.marketProbs, valueEdges: p.valueEdges,
     },
   };
 }

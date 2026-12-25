@@ -5,7 +5,7 @@
 
 import { query } from '../db/index.js';
 import { deciderOf } from './resultService.js';
-import { CLUB_MODEL_VERSION, predictClub } from '../engine/clubModel.js';
+import { CLUB_MODEL_VERSION, describeCall, liveChances, minuteOf } from '../engine/clubModel.js';
 
 const ROUNDS = {
   PLAYOFFS: 'Play-offs', LAST_16: 'Round of 16', QUARTER_FINALS: 'Quarter-finals',
@@ -104,21 +104,41 @@ const round1 = (x) => Math.round(x * 10) / 10;
 /** The recorded prediction, in the shape the pages use. Its headline numbers are the stored ones. */
 function recordedCall(r) {
   if (r.prob_home == null) return null;
-  const { modelGoals, marketGoals } = r.features;
-  const call = predictClub(modelGoals, marketGoals);
-  const probabilities = { home: r.prob_home, draw: r.prob_draw, away: r.prob_away };
+  const { goals, own, market, effects, corrections, odds } = r.features;
+  const call = describeCall(r.features);
+  const { modelProbs: ours, marketProbs: theirs } = call;
   return {
     ...call,
-    probabilities,
-    valueEdges: call.marketProbs && Object.fromEntries(
-      Object.keys(probabilities).map(k => [k, round1(probabilities[k] - call.marketProbs[k])])),
-    odds: r.features.odds || null,
+    probabilities: { home: r.prob_home, draw: r.prob_draw, away: r.prob_away },
+    goals, own, market, effects, corrections,
+    // Where our own numbers, before the odds come in, differ from the bookmakers'.
+    valueEdges: theirs && Object.fromEntries(Object.keys(theirs).map(k => [k, round1(ours[k] - theirs[k])])),
+    odds: odds || null,
     locked: r.match_date <= new Date(),
     lockedAt: r.recorded_at,
   };
 }
 
-function toMatch(r) {
+/** A match in play: the clock, and the chances as they stand. `feed`: what services/bsd.js last said about it. */
+function liveOf(r, feed) {
+  const minute = feed?.minute === null ? null : minuteOf({ status: r.status, minute: feed?.minute || r.minute, date: r.match_date });
+  return {
+    minute,
+    label: feed?.label || (r.status === 'PAUSED' ? 'Half time' : r.minute ? `${minute}'` : `About ${minute}'`),
+    chances: minute === null || r.prob_home == null ? null
+      : liveChances({ goals: r.features.goals, score: [r.home_goals ?? 0, r.away_goals ?? 0], minute, reds: r.stats?.reds }),
+  };
+}
+
+const FEED_FRESH = 3 * 60000;
+
+function toMatch(row) {
+  // The live feed is minutes ahead of the official source, which alone opens and closes a match in the database.
+  const said = row.stats?.live;
+  const feed = row.status !== 'FINISHED' && said?.at > Date.now() - FEED_FRESH ? said : null;
+  const r = feed
+    ? { ...row, status: feed.paused ? 'PAUSED' : 'IN_PLAY', home_goals: feed.score[0], away_goals: feed.score[1], stats: feed.details }
+    : row;
   const team = (side) => ({
     id: r[side + '_id'], name: r[side + '_short'] || r[side + '_name'], fullName: r[side + '_name'],
     tla: r[side + '_tla'], crest: r[side + '_crest'],
@@ -127,7 +147,7 @@ function toMatch(r) {
     id: r.external_id,
     date: r.match_date,
     status: r.status,
-    minute: r.minute,
+    live: ['IN_PLAY', 'PAUSED'].includes(r.status) ? liveOf(r, feed) : null,
     matchday: r.matchday,
     stage: ROUNDS[r.stage] || (r.matchday ? `Matchday ${r.matchday}` : ''),
     league: { code: r.code, name: r.league, country: r.country },
@@ -140,6 +160,7 @@ function toMatch(r) {
     awarded: r.decided_by === 'AWD', // decided off the pitch: never graded
     winner: r.decided_winner ? `${r.decided_winner}_TEAM` : null,
     penalty: r.pen_home_goals == null ? null : { home: r.pen_home_goals, away: r.pen_away_goals },
+    stats: r.stats, // from jobs/leagueSync.js: the live feed's at once, the results files' one to three days after the match
     probability: recordedCall(r),
   };
 }

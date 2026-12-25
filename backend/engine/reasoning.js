@@ -1,92 +1,96 @@
-// ─── PREDICTION REASONING ("Why this prediction") ───────────────────
-// Turns the model's internal factors into plain-language reasons a casual
-// fan understands: "X is favoured BECAUSE ...". Works for both club and
-// national teams. Each reason = { key, favors: 'home'|'away'|'even', text }.
+// ─── HOW WE GOT TO THE NUMBER ───────────────────────────────────────
+// Takes a prediction apart again, in points on the chance of the result we
+// predict: from the team ratings to our own number, and from the bookmakers'
+// number to the one we go with. Only what really moved a number is listed.
 
-const pct = (n) => Math.round(Number(n) || 0);
+import { AVERAGE_FORM } from './clubFactors.js';
+import { describeCall } from './clubModel.js';
+import { owner } from './clubReview.js';
 
-export function buildReasoning({ homeName, awayName, prediction, homeStats, awayStats, h2h }) {
-  const reasons = [];
-  const p = prediction?.probabilities || {};
-  const favoured = (p.home >= p.draw && p.home >= p.away) ? 'home'
-    : (p.away >= p.draw && p.away >= p.home) ? 'away' : 'even';
-  const favName = favoured === 'home' ? homeName : favoured === 'away' ? awayName : null;
+const SMALL = 0.25; // points: not worth a line of its own
+const TINY = 0.05;  // points: would not show in the numbers
 
-  // 1. Strength — Elo for national teams (host advantage flagged separately)
-  const ns = prediction?.nationalStrength;
-  if (ns && ns.homeElo && ns.awayElo) {
-    const diff = ns.homeElo - ns.awayElo;
-    if (Math.abs(diff) >= 25) {
-      const stronger = diff > 0 ? homeName : awayName;
-      reasons.push({ key: 'strength', favors: diff > 0 ? 'home' : 'away',
-        text: `${stronger} are the stronger side on ranking & form (Elo ${Math.max(ns.homeElo, ns.awayElo)} vs ${Math.min(ns.homeElo, ns.awayElo)}).` });
-    } else {
-      reasons.push({ key: 'strength', favors: 'even',
-        text: `Closely matched on strength (Elo ${ns.homeElo} vs ${ns.awayElo}).` });
-    }
-    if (ns.neutral === false) {
-      reasons.push({ key: 'home', favors: 'home', text: `${homeName} have home advantage as a host nation.` });
-    }
+// Each factor in clubFactors.js → whose doing it is, and what to say about it.
+const FACT = {
+  chances: ['own', 'chances'], leaky: ['rival', 'leaky'], form: ['own', 'form'], rivalForm: ['rival', 'form'],
+  rivalIdle: ['rival', 'idle'], mustWin: ['own', 'mustWin'], europe: ['own', 'europe'], rivalTired: ['rival', 'tired'],
+  crowded: ['own', 'crowded'], afterBreak: ['match', 'afterBreak'], spring: ['match', 'season'], winter: ['match', 'season'],
+  rating: ['match', 'rating'],
+};
+const more = (v) => `${Math.abs(Math.round(100 * v))}% ${v > 0 ? 'more' : 'fewer'} chances than the odds expect`;
+const SAYS = {
+  chances: (team, v) => `${team} create ${more(v)}`,
+  leaky: (team, v) => `${team} allow ${more(v)}`,
+  form: (team, v) => `${team} took ${Math.round(15 * (v + AVERAGE_FORM))} of the last 15 points`,
+  idle: (team) => `${team} have nothing left to play for`,
+  mustWin: (team) => `${team} are one win away from a place that matters in the table`,
+  europe: (team) => `${team} played in Europe in the last four days`,
+  tired: (team) => `${team} have had three days' rest at most`,
+  crowded: (team) => `At least the fifth match in two weeks for ${team}`,
+  afterBreak: () => 'First match after a break, when home advantage is smaller',
+  season: () => 'The time of year',
+};
+
+// The same facts next to the odds. effect: what it does to the goals of both sides, [home, away].
+const CORRECTS = {
+  ...SAYS,
+  form: (team, v, { gain }) => `The odds make too ${v * gain < 0 ? 'much' : 'little'} of ${owner(team)} recent results`,
+  rating: (_, v, { better }) => `Our ratings think more of ${better} than the odds do`,
+};
+
+const times = (goals, [h, a]) => [goals[0] * Math.exp(h), goals[1] * Math.exp(a)];
+const add = (x, y) => [x[0] + y[0], x[1] + y[1]];
+const total = (moves) => moves.reduce((sum, m) => sum + m.points, 0);
+
+/** Effects on goals → what there is to say, each thing once, even when it moves both sides' goals. */
+function factsOf(effects, home, away, says) {
+  const facts = {};
+  for (const { key, side, value, effect } of effects) {
+    const [whose, name] = FACT[key];
+    const team = whose === 'match' ? '' : (whose === 'own') === (side === 'home') ? home : away;
+    const fact = facts[`${name}|${team}`] ||= { key: name, team, value, effect: [0, 0] };
+    fact.effect = add(fact.effect, side === 'home' ? [effect, 0] : [0, effect]);
   }
-
-  // 2. Recent form
-  const fmt = (s) => (s?.form && s.form !== 'N/A') ? s.form.split('').slice(0, 5).join('-') : null;
-  const hf = fmt(homeStats), af = fmt(awayStats);
-  if (hf) reasons.push({ key: 'form', favors: 'home', text: `${homeName}, latest results first: ${hf}.` });
-  if (af) reasons.push({ key: 'form', favors: 'away', text: `${awayName}, latest results first: ${af}.` });
-
-  // 3. Goals (attack / defence)
-  if (homeStats?.avgGoalsFor != null && awayStats?.avgGoalsFor != null) {
-    const span = homeStats.played && homeStats.played === awayStats.played ? `in their last ${homeStats.played}` : 'in recent matches';
-    reasons.push({ key: 'goals', favors: 'even',
-      text: `Goals per match ${span}: ${homeName} score ${homeStats.avgGoalsFor} and concede ${homeStats.avgGoalsAgainst}, ${awayName} score ${awayStats.avgGoalsFor} and concede ${awayStats.avgGoalsAgainst}.` });
-  }
-
-  // 3b. Defensive record (clean sheets) — from deep recent form
-  for (const [side, st, name] of [['home', homeStats, homeName], ['away', awayStats, awayName]]) {
-    if (st && st.cleanSheets != null && st.played >= 4 && st.cleanSheets >= Math.ceil(st.played / 2)) {
-      reasons.push({ key: 'defense', favors: side, text: `${name} kept ${st.cleanSheets} clean sheets in their last ${st.played}.` });
-    }
-  }
-
-  // 4. Head-to-head
-  if (h2h?.totalMatches > 1) { // a single meeting is covered by "Last meeting" below
-    const hw = h2h.homeWins || 0, aw = h2h.awayWins || 0, dr = h2h.draws || 0, tot = h2h.totalMatches;
-    const won = (n) => (n === tot ? `the last ${tot}` : `${n} of the last ${tot}`);
-    if (hw > aw) reasons.push({ key: 'h2h', favors: 'home', text: `${homeName} won ${won(hw)} meetings.` });
-    else if (aw > hw) reasons.push({ key: 'h2h', favors: 'away', text: `${awayName} won ${won(aw)} meetings.` });
-    else reasons.push({ key: 'h2h', favors: 'even', text: `Level over the last ${tot} meetings: ${hw} wins each, ${dr} drawn.` });
-  }
-
-  // 4b. Last meeting result (often the most telling single data point)
-  if (h2h?.matches?.length) {
-    const lm = h2h.matches[0];
-    if (lm.homeGoals != null && lm.awayGoals != null) {
-      const yr = lm.date ? new Date(lm.date).getFullYear() : '';
-      reasons.push({ key: 'h2h-last', favors: 'even', text: `Last meeting: ${lm.home} ${lm.homeGoals}-${lm.awayGoals} ${lm.away}${yr ? ` (${yr})` : ''}.` });
-    }
-  }
-
-  // 5. Where the bookmakers stand
-  const mk = prediction?.marketProbs, ve = prediction?.valueEdges;
-  if (mk && ve && favName) {
-    const theirs = mk.home >= mk.draw && mk.home >= mk.away ? 'home' : mk.away >= mk.draw ? 'away' : 'draw';
-    const edge = Math.round(ve[favoured]);
-    if (theirs !== favoured) reasons.push({ key: 'market', favors: theirs === 'draw' ? 'even' : theirs, text: `The bookmakers lean the other way, towards ${{ home: homeName, away: awayName, draw: 'a draw' }[theirs]}.` });
-    else if (Math.abs(edge) >= 4) reasons.push({ key: 'market', favors: favoured, text: `The bookmakers also have ${favName} as favourites, ${Math.abs(edge)} points ${edge > 0 ? 'lower' : 'higher'} than we do.` });
-    else reasons.push({ key: 'market', favors: favoured, text: `The bookmakers also have ${favName} as favourites.` });
-  }
-
-  // 6. Most likely scoreline
-  const top = prediction?.topScorelines?.[0];
-  if (top) reasons.push({ key: 'scoreline', favors: 'even', text: `Most likely score: ${top.score} (${pct(top.probability)}%).` });
-
-  return {
-    favoured,
-    favName,
-    headline: favName ? `Why ${favName} ${pct(p[favoured])}%` : 'Why it is this close',
-    reasons,
-  };
+  return Object.values(facts).map(({ key, team, value, effect }) => {
+    const lead = effect[0] - effect[1];
+    return { key, effect, text: says[key](team, value, { gain: team === away ? -lead : lead, better: lead > 0 ? home : away }) };
+  });
 }
 
-export default { buildReasoning };
+/** Apply the facts to a pair of goal rates one after the other, the biggest first, so the points add up. */
+function steps(goals, facts, chance) {
+  const from = chance(goals);
+  const alone = (f) => Math.abs(chance(times(goals, f.effect)) - from);
+  let at = from;
+  return [...facts].sort((a, b) => alone(b) - alone(a)).map(({ key, text, effect }) => {
+    goals = times(goals, effect);
+    const before = at;
+    at = chance(goals);
+    return { key, text, points: at - before };
+  });
+}
+const listed = (moves) => moves.filter(m => Math.abs(m.points) >= SMALL);
+const rest = (points, least) => (Math.abs(points) >= least ? [{ key: 'rest', text: 'Smaller things', points }] : []);
+
+/**
+ * @param {{home: string, away: string, call: Object}} p - call: a prediction as services/matchStore.js returns it
+ * @returns {{pick, start, moves, own, market, corrections, final}} own = ours before the odds = start + moves;
+ *          market = the bookmakers', final = what we go with = market + corrections. A move: {key, text, points}
+ */
+export function explain({ home, away, call }) {
+  const { probabilities: p, own, market, effects, corrections = [], modelProbs, marketProbs } = call;
+  const pick = p.home >= p.draw && p.home >= p.away ? 'home' : p.draw >= p.away ? 'draw' : 'away';
+  const chance = (goals) => describeCall({ goals }).probabilities[pick];
+
+  const facts = factsOf(effects, home, away, SAYS);
+  const base = times(own, facts.reduce((sum, f) => add(sum, f.effect), [0, 0]).map(x => -x));
+  const all = steps(base, facts, chance), big = listed(all);
+  const moves = [...big, ...rest(total(all) - total(big), SMALL)];
+
+  const fixes = marketProbs ? listed(steps(market, factsOf(corrections, home, away, CORRECTS), chance)) : [];
+  return {
+    pick, start: modelProbs[pick] - total(moves), moves,
+    own: modelProbs[pick], market: marketProbs?.[pick] ?? null,
+    corrections: marketProbs ? [...fixes, ...rest(p[pick] - marketProbs[pick] - total(fixes), TINY)] : [], final: p[pick],
+  };
+}

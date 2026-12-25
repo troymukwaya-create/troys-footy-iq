@@ -188,11 +188,16 @@ function MainApp() {
     setSearchParams(prev => { const n = { tab: 'home' }; const league = prev.get('league'); if (league) n.league = league; return n; });
   }, [setSearchParams]);
 
-  // Bottom bar. Home is always the front page; the other tabs keep the open
-  // match and league in the URL so Back still works.
+  // Bottom bar. Home is always the front page; the other tabs keep the league
+  // and close the open match, which the browser's Back button brings back.
   const onMobileTab = useCallback((tab) => {
-    setSearchParams(prev => (tab === 'home' ? { tab } : { ...Object.fromEntries(prev), tab }));
-  }, [setSearchParams]);
+    rememberScroll();
+    setSearchParams(prev => {
+      const n = tab === 'home' ? {} : Object.fromEntries(prev);
+      delete n.match;
+      return { ...n, tab };
+    });
+  }, [setSearchParams, rememberScroll]);
 
   // Logo → true home: clear match, team, AND the league filter, so the
   // "Good morning" board (which only shows when activeLeague === 'ALL') is

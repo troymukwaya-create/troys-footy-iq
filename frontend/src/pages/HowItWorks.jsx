@@ -161,7 +161,7 @@ export default function HowItWorks() {
         <LineItem left="EVERY MATCH" right="THE CHANCES AND THE WHY" />
         <LineItem left="EVERY PREDICTION" right="RECORDED BEFORE KICKOFF" />
         <LineItem left="EVERY RESULT" right="GRADED IN PUBLIC" />
-        <LineItem left="OUR MISSES" right="PRINTED TOO" color="#EF4444" />
+        <LineItem left="OUR MISSES" right="PRINTED AND EXPLAINED" color="#EF4444" />
 
         <Dashed />
 

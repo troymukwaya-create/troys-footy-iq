@@ -35,7 +35,8 @@ api.interceptors.response.use(
 // Persist the last good fixtures payload to localStorage so a page reload
 // paints instantly from cache (stale-while-revalidate) — even while the
 // backend is still waking from a cold start. Fresh data swaps in silently.
-const FIXTURES_CACHE_KEY = 'oddyessa_fixtures_v2';
+// Raise the number whenever the cards change shape: old ones would crash the page.
+const FIXTURES_CACHE_KEY = 'oddyessa_fixtures_v3';
 function readFixturesCache() {
   try {
     const raw = localStorage.getItem(FIXTURES_CACHE_KEY);
@@ -155,6 +156,7 @@ export function useAnalysis(matchId) {
       return data;
     },
     enabled: !!matchId,
+    refetchInterval: (query) => nextPoll(query.state.data ? [query.state.data.match] : []),
     staleTime: (query) => {
       // Dynamic staleTime based on data quality
       const quality = query?.state?.data?.dataQuality;
@@ -236,7 +238,7 @@ export function useFixture(id) {
 }
 
 // ─── PERFORMANCE (the public ledger) ────────────────────────────────
-// { overall, open, backtest, worldCup, perLeague, ledger }
+// { overall, open, backtest, factors, worldCup, perLeague, ledger }
 
 export function usePerformance() {
   return useQuery({

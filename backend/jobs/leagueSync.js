@@ -14,11 +14,15 @@ import * as fd from '../services/footballdata.js';
 import { DIVISIONS, dayOf, seasonCodes, fetchResults, fetchUpcomingOdds, pairTeams } from '../services/footballDataCsv.js';
 import { saveMatches, saveTable } from '../services/matchStore.js';
 import { gradeFinished } from '../services/resultService.js';
-import { CLUB_MODEL_VERSION, marketGoals, fitRatings, ratingGoals, predictClub } from '../engine/clubModel.js';
+import { hasLiveFeed, fetchFinished, fetchLive, fetchDetails } from '../services/bsd.js';
+import { CLUB_MODEL_VERSION, marketGoals, fitRatings, ratingGoals, predictClub, describeCall } from '../engine/clubModel.js';
+import { PLACES, emptyForm, addMatch, situation, withForm } from '../engine/clubFactors.js';
 
 const MINUTE = 60, HOUR = 3600, DAY = 86400, ONCE = 3650 * DAY; // seconds
 const BUSY = 5 * MINUTE; // a step still busy after this was cut off
 const PREDICT_DAYS = 21;
+
+const seasonYear = () => 2000 + Number(seasonCodes(1)[0].slice(0, 2)); // the season 2026/27 is 2026
 
 const setSetting = (key, value) => query(
   `INSERT INTO engine_settings (key, value) VALUES ($1, $2)
@@ -83,6 +87,8 @@ export async function syncLeagues({ full = true } = {}) {
   const date = (days) => new Date(Date.now() + days * DAY * 1000).toISOString().slice(0, 10);
   await step('matches', live ? 55 : 10 * MINUTE, async () => save(
     await get('matches', { competitions: fd.LEAGUE_CODES.join(','), dateFrom: date(-2), dateTo: date(8) })));
+  if (full && hasLiveFeed()) await step('live:teams', DAY, pairFeedTeams);
+  if (live && hasLiveFeed()) await step('live', 55, saveLive);
 
   if (full) {
     // ─── Whole seasons, then tables, then last season (for head-to-heads) ─
@@ -102,7 +108,7 @@ export async function syncLeagues({ full = true } = {}) {
         return saveTable(code, parseInt(season.startDate, 10), table.map(r => ({ ...r, team: fd.normaliseTeam(r.team) })));
       });
     }
-    const lastSeason = 2000 + Number(seasonCodes(2)[0].slice(0, 2));
+    const lastSeason = seasonYear() - 1;
     for (const code of fd.LEAGUE_CODES) {
       await apiStep(`past:${code}:${lastSeason}`, ONCE, async () =>
         save(await get(`competitions/${code}/matches`, { season: lastSeason }), { past: true }));
@@ -111,12 +117,13 @@ export async function syncLeagues({ full = true } = {}) {
     // ─── Ratings and odds: free files, no call limit ──────────────────
     await Promise.all(Object.keys(DIVISIONS)
       .filter(code => lastKickoff[code])
-      .map(code => step(`ratings:${code}`, 20 * HOUR, () => rateLeague(code))));
-    await step('odds', 3 * HOUR, async () => {
+      .map(code => step(`engine:${code}`, 6 * HOUR, () => learnLeague(code))));
+    await step('engine:odds', 3 * HOUR, async () => {
       const odds = await fetchUpcomingOdds();
-      await setSetting('club:odds', odds);
+      await setSetting('engine:odds', odds);
       return odds.length;
     });
+    if (hasLiveFeed()) await step('live:final', 10 * MINUTE, saveFinalDetails);
   }
 
   if (Object.keys(done).length) {
@@ -127,78 +134,169 @@ export async function syncLeagues({ full = true } = {}) {
   return done;
 }
 
-/** Fit one league's ratings and pair its team names with our ids. */
-async function rateLeague(code) {
+/** Rate one league's teams and learn from every match they played, shots included. */
+async function learnLeague(code) {
   const [csv, { rows }, stored] = await Promise.all([
     fetchResults(DIVISIONS[code], seasonCodes(2)),
     query(`SELECT f.match_date, h.external_id AS home, a.external_id AS away, f.home_goals, f.away_goals
            FROM fixtures f JOIN leagues l ON l.id = f.league_id
            JOIN teams h ON h.id = f.home_team_id JOIN teams a ON a.id = f.away_team_id
            WHERE l.code = $1 AND f.status = 'FINISHED'`, [code]),
-    getSettings(`club:${code}`),
+    getSettings(`engine:${code}`),
   ]);
   const ours = rows.map(r => ({ day: dayOf(r.match_date), home: r.home, away: r.away, score: [r.home_goals, r.away_goals] }));
   const names = pairTeams(csv, ours, stored['']?.value.names);
-  const ratings = fitRatings(csv.map(m => ({ ...m, goals: marketGoals(m.close) })), dayOf(new Date()));
-  await setSetting(`club:${code}`, { ...ratings, names });
+  const played = csv.map(m => ({ ...m, goals: marketGoals(m.close) })).sort((a, b) => a.day - b.day);
+  const form = emptyForm();
+  await saveStats(names, played.map(m => ({ ...m, learned: m.goals && addMatch(form, m) })));
+  await setSetting(`engine:${code}`, { ...fitRatings(played, dayOf(new Date())), form, names });
   return Object.keys(names).length;
+}
+
+/** Keep what happened in each match, and what the engine learned from it, for the match page. */
+async function saveStats(names, played) {
+  const ids = Object.fromEntries(Object.entries(names).map(([id, name]) => [name, id]));
+  const rows = played.map(({ home, away, day, stats, learned }) => ({ home: ids[home], away: ids[away], day, stats: { ...stats, learned } }));
+  await query(`
+    UPDATE fixtures f SET stats = COALESCE(f.stats, '{}') || r.stats
+    FROM jsonb_to_recordset($1::jsonb) AS r(home text, away text, day int, stats jsonb)
+    JOIN teams h ON h.external_id = r.home JOIN teams a ON a.external_id = r.away
+    WHERE f.home_team_id = h.id AND f.away_team_id = a.id AND f.status = 'FINISHED'
+      -- their day is the local one
+      AND f.match_date BETWEEN to_timestamp((r.day - 1) * 86400.0) AND to_timestamp((r.day + 2) * 86400.0)
+      AND f.stats IS DISTINCT FROM COALESCE(f.stats, '{}') || r.stats
+  `, [JSON.stringify(rows)]);
+}
+
+// ─── The live feed, when there is a key for it ──────────────────────
+
+/** Which team of the feed is which of ours, worked out from the results of the last ten weeks. */
+async function pairFeedTeams() {
+  const since = new Date(Date.now() - 70 * DAY * 1000);
+  const { rows } = await query(`
+    SELECT l.code, f.match_date, h.external_id AS home, a.external_id AS away, f.home_goals, f.away_goals
+    FROM fixtures f JOIN leagues l ON l.id = f.league_id
+    JOIN teams h ON h.id = f.home_team_id JOIN teams a ON a.id = f.away_team_id
+    WHERE f.status = 'FINISHED' AND f.match_date > $1`, [since]);
+  let names = (await getSettings('live:teams'))['']?.value || {};
+  for (const code of fd.LEAGUE_CODES) {
+    const ours = rows.filter(r => r.code === code).map(r => ({ day: dayOf(r.match_date), home: r.home, away: r.away, score: [r.home_goals, r.away_goals] }));
+    names = pairTeams(await fetchFinished(code, since), ours, names);
+  }
+  await setSetting('live:teams', names);
+  return Object.keys(names).length;
+}
+
+/** Keep the feed's clock and score beside the official ones; services/matchStore.js shows them while they are fresh. */
+async function saveLive() {
+  const names = (await getSettings('live:teams'))['']?.value || {};
+  const ids = Object.fromEntries(Object.entries(names).map(([id, theirs]) => [theirs, id]));
+  const rows = (await fetchLive()).map(({ home, away, live }) => ({ home: ids[home], away: ids[away], live })).filter(r => r.home && r.away);
+  const { rowCount } = await query(`
+    UPDATE fixtures f SET stats = jsonb_set(COALESCE(f.stats, '{}'), '{live}', COALESCE(f.stats->'live', '{}') || r.live)
+    FROM jsonb_to_recordset($1::jsonb) AS r(home text, away text, live jsonb)
+    JOIN teams h ON h.external_id = r.home JOIN teams a ON a.external_id = r.away
+    WHERE f.home_team_id = h.id AND f.away_team_id = a.id AND f.status <> 'FINISHED'
+      AND f.match_date BETWEEN NOW() - INTERVAL '1 day' AND NOW() + INTERVAL '1 hour'`, [JSON.stringify(rows)]);
+  return rowCount;
+}
+
+/** Statistics and events of one match in play, at most once a minute however many people have it open. */
+export async function syncLiveMatch(matchId) {
+  if (!hasLiveFeed()) return;
+  try {
+    const { rows: [match] } = await query(`
+      UPDATE fixtures SET stats = jsonb_set(stats, '{live,askedAt}', to_jsonb($2::bigint))
+      WHERE external_id = $1 AND status <> 'FINISHED' AND stats->'live'->>'id' IS NOT NULL
+        AND COALESCE((stats->'live'->>'askedAt')::bigint, 0) < $2::bigint - 55000
+      RETURNING stats->'live'->>'id' AS id`, [matchId, Date.now()]);
+    if (!match) return;
+    await query(`UPDATE fixtures SET stats = jsonb_set(stats, '{live,details}', $2) WHERE external_id = $1 AND stats ? 'live'`,
+      [matchId, JSON.stringify(await fetchDetails(match.id))]);
+  } catch (err) {
+    console.error(`[LIVE] ${matchId}:`, err.message); // the page still has the score and our chances
+  }
+}
+
+/** Once a match is over, its full statistics replace the live ones. The results files confirm them days later. */
+async function saveFinalDetails() {
+  const { rows } = await query(`
+    SELECT id, stats->'live'->>'id' AS feed_id FROM fixtures
+    WHERE status = 'FINISHED' AND stats->'live'->>'id' IS NOT NULL AND match_date > NOW() - INTERVAL '2 days'
+    ORDER BY match_date LIMIT 20`);
+  await Promise.all(rows.map(async ({ id, feed_id }) => query(
+    `UPDATE fixtures SET stats = stats - 'live' || $2::jsonb WHERE id = $1`, [id, JSON.stringify(await fetchDetails(feed_id))])));
+  return rows.length;
+}
+
+/** This season's matches up to the last one we predict, by competition. Postponed ones are left out. */
+async function thisSeason() {
+  const { rows } = await query(`
+    SELECT l.code, f.match_date, f.status, f.home_goals, f.away_goals, h.external_id AS home, a.external_id AS away
+    FROM fixtures f JOIN leagues l ON l.id = f.league_id
+    JOIN teams h ON h.id = f.home_team_id JOIN teams a ON a.id = f.away_team_id
+    WHERE f.match_date BETWEEN make_date($1, 7, 1) AND NOW() + make_interval(days => $2)
+      AND f.status IN ('FINISHED', 'SCHEDULED', 'IN_PLAY', 'PAUSED')`, [seasonYear(), PREDICT_DAYS]);
+  return Map.groupBy(rows.map(({ code, match_date, status, home_goals, away_goals, home, away }) => (
+    { code, day: dayOf(match_date), home, away, score: status === 'FINISHED' ? [home_goals, away_goals] : null })), m => m.code);
 }
 
 /**
  * Record a prediction for every league match of the next three weeks, and
- * update it when the ratings or the odds move. Nothing is written once a match
+ * update it when anything behind it moves. Nothing is written once a match
  * has kicked off: the last version before kickoff is the one that gets graded.
  * @returns {Promise<number>} predictions added or changed
  */
 async function predictUpcoming() {
-  const [league, { rows: upcoming }] = await Promise.all([
-    getSettings('club:'),
-    query(`SELECT f.id, f.external_id, l.code, h.external_id AS home, a.external_id AS away,
-                  h.short_name AS home_team, a.short_name AS away_team, p.features->'odds' AS odds
+  const [engine, season, { rows: upcoming }] = await Promise.all([
+    getSettings('engine:'),
+    thisSeason(),
+    query(`SELECT f.id, f.external_id, f.match_date, l.code, h.external_id AS home, a.external_id AS away,
+                  h.short_name AS home_team, a.short_name AS away_team,
+                  (SELECT p.features->'odds' FROM predictions p WHERE p.fixture_id = f.id AND p.features->>'odds' IS NOT NULL
+                   ORDER BY p.created_at DESC LIMIT 1) AS odds
            FROM fixtures f JOIN leagues l ON l.id = f.league_id
            JOIN teams h ON h.id = f.home_team_id JOIN teams a ON a.id = f.away_team_id
-           LEFT JOIN predictions p ON p.fixture_id = f.id AND p.model_version = $1
-           WHERE f.status = 'SCHEDULED' AND f.match_date BETWEEN NOW() AND NOW() + make_interval(days => $2)
-             AND l.code = ANY($3)`, [CLUB_MODEL_VERSION, PREDICT_DAYS, Object.keys(DIVISIONS)]),
+           WHERE f.status = 'SCHEDULED' AND f.match_date BETWEEN NOW() AND NOW() + make_interval(days => $1)
+             AND l.code = ANY($2)`, [PREDICT_DAYS, Object.keys(DIVISIONS)]),
   ]);
-  const posted = new Map((league.odds?.value || []).map(o => [`${o.div}|${o.home}|${o.away}`, o.pre]));
+  const nights = {}; // team → days of its Champions League matches
+  for (const { day, home, away } of season.get('CL') || []) for (const id of [home, away]) (nights[id] ||= []).push(day);
+  const posted = new Map((engine.odds?.value || []).map(o => [`${o.div}|${o.home}|${o.away}`, o.pre]));
 
   const rows = [];
   for (const m of upcoming) {
-    const rated = league[m.code]?.value;
+    const rated = engine[m.code]?.value;
     if (!rated) continue;
-    const home = rated.names[m.home], away = rated.names[m.away];
+    const day = dayOf(m.match_date), home = rated.names[m.home], away = rated.names[m.away];
     // The odds file covers a few days at a time: once a match had odds, keep them.
     const odds = posted.get(`${DIVISIONS[m.code]}|${home}|${away}`) || m.odds;
-    const modelGoals = ratingGoals(rated, home, away);
-    const market = odds && marketGoals(odds);
-    const call = predictClub(modelGoals, market);
-    const edge = (k) => call.marketProbs && call.probabilities[k] - call.marketProbs[k];
+    const now = situation({ day, home: m.home, away: m.away }, season.get(m.code), nights, PLACES[m.code]);
+    const ratings = ratingGoals(rated, home, away);
+    const call = predictClub(ratings, withForm(now, rated.form, { home, away, day }), odds && marketGoals(odds));
+    const { probabilities, modelProbs, marketProbs, riskLevel, confidence } = describeCall(call);
+    const edge = (k) => marketProbs && modelProbs[k] - marketProbs[k];
     rows.push({
       fixture_id: m.id, match_external_id: m.external_id, home_team: m.home_team, away_team: m.away_team, league_code: m.code,
-      prob_home: call.probabilities.home, prob_draw: call.probabilities.draw, prob_away: call.probabilities.away,
+      prob_home: probabilities.home, prob_draw: probabilities.draw, prob_away: probabilities.away,
       lambda_home: call.goals[0], lambda_away: call.goals[1],
-      risk_level: call.riskLevel, confidence: call.confidence,
+      risk_level: riskLevel, confidence,
       odds_home: odds?.odds[0], odds_draw: odds?.odds[1], odds_away: odds?.odds[2],
       value_edge_home: edge('home'), value_edge_draw: edge('draw'), value_edge_away: edge('away'),
-      features: {
-        modelGoals, marketGoals: market || null, odds: odds || null,
-        modelProbs: call.modelProbs, marketProbs: call.marketProbs, marketWeight: call.marketWeight,
-      },
+      features: { ...call, ratings, odds: odds || null, modelProbs, marketProbs },
     });
   }
   if (!rows.length) return 0;
 
   const cols = Object.keys(rows[0]).filter(c => c !== 'fixture_id');
-  const list = (prefix, names = cols) => names.map(c => prefix + c).join(', ');
-  const numbers = cols.filter(c => /^(prob|odds)_/.test(c));
+  const list = (prefix) => cols.map(c => prefix + c).join(', ');
   const { rowCount } = await query(`
     INSERT INTO predictions AS p (fixture_id, model_version, ${list('')})
     SELECT f.id, $2, ${list('r.')}
     FROM jsonb_populate_recordset(NULL::predictions, $1::jsonb) r
     JOIN fixtures f ON f.id = r.fixture_id AND f.match_date > NOW()
     ON CONFLICT (fixture_id, model_version) DO UPDATE SET (${list('')}, created_at) = ROW(${list('EXCLUDED.')}, NOW())
-    WHERE p.actual_result IS NULL AND (${list('p.', numbers)}) IS DISTINCT FROM (${list('EXCLUDED.', numbers)})
+    WHERE p.actual_result IS NULL AND (${list('p.')}) IS DISTINCT FROM (${list('EXCLUDED.')})
   `, [JSON.stringify(rows), CLUB_MODEL_VERSION]);
   return rowCount;
 }

@@ -1,8 +1,7 @@
 import React from 'react';
 import { CalendarX } from 'lucide-react';
 import { VersusHero, ProbViz, VerdictPill, T, disp } from './fixture/primitives.jsx';
-import { fixtureView, matchRead, byDay } from './fixture/oddData.js';
-import { scorelineSummary } from '../lib/scoreline.js';
+import { fixtureView, cardText, byDay } from './fixture/oddData.js';
 
 const clip = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
@@ -11,7 +10,6 @@ export function MatchCard({ fixture, onSelect, dated }) {
   const v = fixtureView(fixture);
   if (dated && v.state !== 'live') { v.tag = v.when; v.stage = ''; } // no room for the matchday next to a date
   const settled = v.state === 'settled';
-  const { confident, score } = scorelineSummary(fixture.probability);
   return (
     <button type="button" className="home-card match-tile" onClick={() => onSelect?.(fixture)}
       style={{ display: 'flex', flexDirection: 'column', width: '100%', textAlign: 'left', background: T.raised, border: '1px solid ' + T.b2, borderRadius: 14, overflow: 'hidden' }}>
@@ -24,10 +22,10 @@ export function MatchCard({ fixture, onSelect, dated }) {
         </span>
         {v.prob ? (
           <>
-            <ProbViz prob={v.prob} colorMode="nation" homeColor={v.pal.home.bar} awayColor={v.pal.away.bar} density={5} score={v.score} state={v.state} names={[v.homeCode, v.awayCode]} />
+            <ProbViz prob={v.now || v.prob} colorMode="nation" homeColor={v.pal.home.bar} awayColor={v.pal.away.bar} density={5} score={v.score} state={v.state} names={[v.homeCode, v.awayCode]} />
             {settled
               ? <span><VerdictPill prob={v.prob} score={v.score} small /></span>
-              : <span style={{ fontSize: 12.5, lineHeight: 1.45, color: T.t2 }}>{v.state === 'live' ? 'Our chances before kickoff.' : `${matchRead(v)}.${confident ? ` Likeliest score ${score}.` : ''}`}</span>}
+              : <span style={{ fontSize: 12.5, lineHeight: 1.45, color: T.t2 }}>{cardText(v)}</span>}
           </>
         ) : (
           <span style={{ fontSize: 12.5, color: T.t3 }}>{fixture.league?.code === 'CL' ? 'Fixture only, no prediction' : settled ? 'We had no prediction for this one' : 'Prediction to come'}</span>

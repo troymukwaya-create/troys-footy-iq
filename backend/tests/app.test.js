@@ -53,7 +53,10 @@ test('the exempt liveness probe responds', async () => {
 
 test('a mounted route is reachable through the ready gate', async () => {
   await withServer(async (port) => {
-    const res = await fetch(`http://127.0.0.1:${port}/api/status`);
-    assert.equal(res.status, 200);
+    const status = async () => (await fetch(`http://127.0.0.1:${port}/api/status`)).json();
+    assert.equal((await status()).liveFeed, false);
+    process.env.BSD_API_KEY = 'test';
+    assert.equal((await status()).liveFeed, true); // from outside we can see whether the key works, not the key
+    delete process.env.BSD_API_KEY;
   });
 });

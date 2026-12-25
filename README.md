@@ -4,11 +4,13 @@ Football predictions for eight European leagues, live at [oddyessa.com](https://
 
 ## How it works
 
-- `backend/jobs/leagueSync.js` fetches fixtures, scores, tables and odds. It also records the predictions and grades finished matches. Vercel calls it through `/api/sync` every half hour from 08:00 UTC to midnight (`schedules` in `vercel.json`).
-- `backend/engine/clubModel.js` makes the predictions. It rates teams on the closing odds of their past matches, then blends that with the odds for the coming match. `backend/scripts/backtest-club.mjs` tests it on past seasons and, with `--write`, saves the numbers the site shows.
+- `backend/jobs/leagueSync.js` fetches fixtures, scores, tables, match statistics and odds. It also records the predictions and grades finished matches. Vercel calls it through `/api/sync` every half hour from 08:00 UTC to midnight (`schedules` in `vercel.json`).
+- `backend/engine/clubModel.js` makes the predictions. It rates teams on the closing odds of their past matches, then adjusts for the twelve factors in `clubFactors.js`, such as chances created and days of rest. Once a match has bookmakers' odds, it starts from those and corrects what they tend to get wrong.
+- `backend/engine/reasoning.js` writes the explanation on each match page. After the match, `clubReview.js` explains the result and shows what the engine changed because of it.
+- `backend/scripts/backtest-club.mjs` tests the model on past seasons. With `--write` it saves the weights the model uses (`config/clubFactors.json`) and the numbers the site shows (`config/clubBacktest.json`).
 - [ledger.csv](https://oddyessa.com/api/results/ledger.csv) lists every recorded prediction. `.github/workflows/ledger-backup.yml` copies it to the `ledger` branch every morning.
 
-The site runs on free plans from Vercel and Neon (Postgres). Fixtures and scores come from [football-data.org](https://www.football-data.org), past results and odds from [football-data.co.uk](https://www.football-data.co.uk).
+The site runs on free plans from Vercel and Neon (Postgres). Fixtures and scores come from [football-data.org](https://www.football-data.org). Past results, match statistics and odds come from [football-data.co.uk](https://www.football-data.co.uk). With a free key from [Bzzoiro Sports Data](https://sports.bzzoiro.com) in `BSD_API_KEY`, matches in play also get their real minute, statistics and events. Without one, the site estimates the minute from the kickoff time.
 
 ## Run it on your computer
 

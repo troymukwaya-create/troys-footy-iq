@@ -15,7 +15,4 @@
 // AI chat, match verdict, briefing, model analyst, fixture verdict.
 export const CHAT_MODEL = 'claude-sonnet-4-6';
 
-// matchNarrative brand-voice polish. Opus for copy quality; env can override.
-export const NARRATIVE_MODEL = process.env.NARRATIVE_MODEL || 'claude-opus-4-8';
-
-export default { CHAT_MODEL, NARRATIVE_MODEL };
+export default { CHAT_MODEL };

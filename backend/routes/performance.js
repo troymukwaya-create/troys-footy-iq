@@ -17,7 +17,11 @@ import { cacheFor } from '../services/cdnCache.js';
 const router = Router();
 
 // scripts/backtest-club.mjs --write
-const BACKTEST = JSON.parse(fs.readFileSync(new URL('../config/clubBacktest.json', import.meta.url), 'utf8'));
+const config = (name) => JSON.parse(fs.readFileSync(new URL(`../config/${name}.json`, import.meta.url), 'utf8'));
+const BACKTEST = config('clubBacktest');
+// What each thing the engine looks at is worth, what the odds get wrong, and the popular beliefs we left out.
+const { matches, effects, corrections, beliefs } = config('clubFactors');
+const FACTORS = { matches, effects, corrections, beliefs };
 // Final totals of the World Cup ledger. Its match-by-match rows went down with the old database.
 const WORLD_CUP_2026 = { matches: 104, correct: 66, accuracy: 63.5, brier: 0.1693, marketBrier: 0.1624 };
 
@@ -45,7 +49,7 @@ router.get('/', async (req, res) => {
     if (!isDbAvailable()) {
       return res.json({
         error: false,
-        data: { message: 'Database not connected — no performance data available.', backtest: BACKTEST, worldCup: WORLD_CUP_2026 },
+        data: { message: 'Database not connected — no performance data available.', backtest: BACKTEST, factors: FACTORS, worldCup: WORLD_CUP_2026 },
       });
     }
 
@@ -128,6 +132,7 @@ router.get('/', async (req, res) => {
         overall: overall?.rows?.[0] || null,
         open: open?.rows[0].n ?? null,
         backtest: BACKTEST,
+        factors: FACTORS,
         worldCup: WORLD_CUP_2026,
         perModel: perModel?.rows || [],
         runs: runs?.rows || [],

@@ -1,5 +1,5 @@
 // ─── FOOTBALL-DATA.CO.UK ────────────────────────────────────────────
-// Free CSVs (no key): results with bookmakers' average odds for every match,
+// Free CSVs (no key): results with match stats and bookmakers' average odds,
 // plus one small file with odds for the next few days. Feeds engine/clubModel.js.
 
 import axios from 'axios';
@@ -18,6 +18,12 @@ export function seasonCodes(count, now = new Date()) {
     .map(y => String(y % 100).padStart(2, '0') + String((y + 1) % 100).padStart(2, '0'));
 }
 
+// What happened in a match: our name → their home and away columns. `shots` are on target, `attempts` all of them.
+const STATS = {
+  half: ['HTHG', 'HTAG'], attempts: ['HS', 'AS'], shots: ['HST', 'AST'],
+  corners: ['HC', 'AC'], reds: ['HR', 'AR'], xg: ['HxG', 'AxG'], // xG since 2026/27
+};
+
 /** The files are plain: no quoted fields, a BOM on some, dates as dd/mm/yyyy or dd/mm/yy. */
 export function parseCsv(text) {
   const [head, ...lines] = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean).map(l => l.split(','));
@@ -28,7 +34,9 @@ export function parseCsv(text) {
     const num = (name) => { const v = parseFloat(l[col[name]]); return Number.isFinite(v) ? v : null; };
     const set = (...names) => { const v = names.map(num); return v.includes(null) ? null : v; };
     const [d, m, y] = l[col.Date].split('/').map(Number);
-    const odds = set('AvgH', 'AvgD', 'AvgA'), ou = set('Avg>2.5', 'Avg<2.5');
+    // The second names are from seasons before 2019/20.
+    const odds = set('AvgH', 'AvgD', 'AvgA') || set('BbAvH', 'BbAvD', 'BbAvA');
+    const ou = set('Avg>2.5', 'Avg<2.5') || set('BbAv>2.5', 'BbAv<2.5');
     return {
       div: l[col.Div],
       day: Date.UTC(y < 100 ? 2000 + y : y, m - 1, d) / 86400000,
@@ -36,7 +44,8 @@ export function parseCsv(text) {
       away: l[col.AwayTeam],
       score: set('FTHG', 'FTAG'),
       pre: { odds, ou },
-      close: { odds: set('AvgCH', 'AvgCD', 'AvgCA') || odds, ou: set('AvgC>2.5', 'AvgC<2.5') || ou },
+      close: { odds: set('AvgCH', 'AvgCD', 'AvgCA') || set('PSCH', 'PSCD', 'PSCA') || odds, ou: set('AvgC>2.5', 'AvgC<2.5') || ou },
+      stats: Object.fromEntries(Object.entries(STATS).map(([k, names]) => [k, set(...names)]).filter(([, v]) => v)),
     };
   });
 }

@@ -6,7 +6,7 @@
 // hits — the verdict object reports both and the UI must show both.
 
 import { safeQuery, isDbAvailable } from '../db/index.js';
-import { buildStory, polishStory } from './matchNarrative.js';
+import { reviewOf } from '../engine/clubReview.js';
 import { gradeOutcome, gradeScoreline, gradeMatch, outcomeBlurb } from '../engine/grading.js';
 import { deciderOf } from './resultService.js';
 
@@ -118,11 +118,6 @@ export async function buildPostMatchReport(match) {
     scoredRow = r?.rows?.[0] || null;
   }
 
-  // ── The match story: how the game met or broke our forecast ──────────
-  // Deterministic facts from the goal/red-card timeline, polished into
-  // brand voice (Claude, cached per finished score). Never blocks: any
-  // failure falls back to the deterministic line, and a story is always
-  // present so the receipt can explain the result on every platform.
   const homeName = match.homeTeam?.name || 'Home';
   const awayName = match.awayTeam?.name || 'Away';
   const outcomeCorrect = predictedOutcome === actualOutcome;
@@ -137,30 +132,6 @@ export async function buildPostMatchReport(match) {
   const scorelineGrade = gradeScoreline(scoreline);
   const assessment = gradeMatch({ outcome: outcomeGrade, scoreline: scorelineGrade });
   const gradeBlurb = outcomeBlurb(outcomeGrade, { home: homeName, away: awayName });
-  let story = null;
-  try {
-    const built = buildStory({
-      homeName, awayName, ft,
-      predictedOutcome, predictedProb, outcomeCorrect, scoreline,
-    });
-    const pickName = predictedOutcome === 'HOME' ? homeName : predictedOutcome === 'AWAY' ? awayName : 'a draw';
-    let text = await polishStory(
-      built,
-      { homeName, awayName, ft, pickName, pct: `${Math.round(predictedProb)}%`, outcomeCorrect },
-      `${match.id}:${ft.home}-${ft.away}`,
-    );
-    // Decider sentence appended AFTER polish — deterministic, so the pens/ET
-    // fact can never be dropped or reworded into something wrong.
-    if (decided?.advanced) {
-      const deciderLine = decided.by === 'PEN'
-        ? `${decided.advanced} advanced ${decided.penalty?.home ?? '?'}–${decided.penalty?.away ?? '?'} on penalties.`
-        : `${decided.advanced} won it ${decided.finalScore.home}–${decided.finalScore.away} in extra time.`;
-      if (!text.includes('penalt') && !text.includes('extra time')) text = `${text.trim()} ${deciderLine}`;
-    }
-    story = { kind: built.kind, tag: built.tag, minute: built.minute, text };
-  } catch (err) {
-    console.error('[postMatchReport] story build failed:', err.message);
-  }
 
   return {
     status: 'FINISHED',
@@ -184,7 +155,7 @@ export async function buildPostMatchReport(match) {
       gradeBlurb,
       scoreline,
       marketCalls,
-      story,
+      review: reviewOf(match), // why it went that way, and what the engine changed
       decided,
       brier: scoredRow?.brier_score != null ? Number(scoredRow.brier_score) : brierFor(p, actualOutcome),
       inLedger: !!scoredRow,

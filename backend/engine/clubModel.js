@@ -2,26 +2,28 @@
 // Predictions for the domestic leagues, built on free data only.
 //
 // 1. Bookmakers' closing odds for every past match are turned into the goal
-//    rates they imply ("the market expected 1.9 v 0.8").
-// 2. Attack and defence ratings are fitted to those rates, recent matches
-//    counting most. Closing odds carry far less noise than goals: in the
-//    backtest they beat goals, shots and shots on target, and adding any of
-//    those on top did not help.
-// 3. When odds for the upcoming match are out, the rating's goal rates are
-//    blended with the ones those odds imply.
+//    rates they imply ("the market expected 1.9 v 0.8"), and attack and defence
+//    ratings are fitted to those. Closing odds carry far less noise than goals.
+// 2. clubFactors.js moves the ratings by what they miss: chances created and
+//    allowed, form, what is at stake, tired legs. That is our own prediction.
+// 3. Once odds for the match are out they lead, because they are better than
+//    anything built from past matches. Our own view only nudges them.
 //
-// Honest reading of the backtest (scripts/backtest-club.mjs): the blend is
-// level with the bookmakers' average. It does not beat it.
+// Honest reading of the backtest (scripts/backtest-club.mjs): with odds the
+// engine is level with the bookmakers' average. Do not promise more than that.
 
-import { generateProbabilities } from './poissonCore.js';
+import fs from 'node:fs';
+import { generateProbabilities, poissonPMF } from './poissonCore.js';
+import { adjust } from './clubFactors.js';
 
-export const CLUB_MODEL_VERSION = 'club-ratings-market-v1';
+export const CLUB_MODEL_VERSION = 'club-engine-v2';
 
+const WEIGHTS = JSON.parse(fs.readFileSync(new URL('../config/clubFactors.json', import.meta.url), 'utf8'));
 const RHO = -0.06;          // Dixon-Coles low-score correction
 const HALF_LIFE_DAYS = 80;  // a match this old counts half
 const PRIOR = 0.3;          // goals' worth of "average team" every rating starts with
-const MARKET_WEIGHT = 0.7;  // share of the blend taken from pre-match odds
 const NEWCOMER = [0.85, 1.15]; // attack, defence of a side with no matches in this division
+const TOO_CLOSE = 40;       // no result reaches this chance: too close to call
 
 /** Decimal odds → probabilities, bookmaker margin removed (power method). */
 export function devig(odds) {
@@ -126,23 +128,81 @@ export function ratingGoals({ base, teams }, home, away) {
   return [base[0] * ah * da, base[1] * aa * dh];
 }
 
-const probs = (goals) => goals && generateProbabilities(goals[0], goals[1], RHO).probabilities;
+/**
+ * The prediction for one match, in plain numbers that can be stored and shown later.
+ * @param {[number,number]} ratings - goal rates from ratingGoals()
+ * @param {Object} factors - from situation(), each side with its formOf()
+ * @param {[number,number]|null} market - goal rates from pre-match odds, when out
+ * @returns {{goals, own, market, effects, corrections}} goals = the prediction, own = ours without the odds,
+ *          effects = what moved our own, corrections = what moved the bookmakers' number
+ */
+export function predictClub(ratings, factors, market = null, weights = WEIGHTS) {
+  const { goals: own, effects } = adjust(ratings, factors, weights.alone);
+  if (!market) return { goals: own, own, market: null, effects, corrections: [] };
+  const side = (key, i) => ({ ...factors[key], rating: Math.log(ratings[i] / market[i]) });
+  const { goals, effects: corrections } = adjust(market, { ...factors, home: side('home', 0), away: side('away', 1) }, weights.withOdds);
+  return { goals, own, market, effects, corrections };
+}
+
+const probs = (goals) => (goals ? generateProbabilities(goals[0], goals[1], RHO).probabilities : null);
 
 /**
- * The published prediction for one match.
- * @param {[number,number]} model - goal rates from the ratings
- * @param {[number,number]|null} market - goal rates from pre-match odds, when out
+ * Everything the pages show about a prediction. The first score is the one we
+ * put our name to: the likeliest that fits the result we predict. (The likeliest
+ * of all is 1-1 in most matches, whoever is better.) When no result stands out,
+ * it is the likeliest score of all. The rest follow by chance.
  */
-export function predictClub(model, market = null) {
-  const goals = market
-    ? model.map((g, i) => Math.exp((1 - MARKET_WEIGHT) * Math.log(g) + MARKET_WEIGHT * Math.log(market[i])))
-    : model;
+export function describeCall({ goals, own = null, market = null }) {
+  const view = generateProbabilities(goals[0], goals[1], RHO);
+  const { home, draw, away } = view.probabilities;
+  const top = Math.max(home, draw, away), tooClose = top < TOO_CLOSE;
+  const fits = (s) => (top === home ? s.home > s.away : top === away ? s.home < s.away : s.home === s.away);
+  const ours = view.matrix.find(s => tooClose || fits(s));
+  const others = view.matrix.filter(s => s !== ours).slice(0, 7);
   return {
-    ...generateProbabilities(goals[0], goals[1], RHO),
-    goals, // unrounded, so a stored prediction can be rebuilt exactly
+    ...view,
+    topScorelines: [ours, ...others].map(s => ({ ...s, score: `${s.home}-${s.away}` })),
+    tooClose,
     model: CLUB_MODEL_VERSION,
-    modelProbs: probs(model),
+    modelProbs: probs(own),
     marketProbs: probs(market),
-    marketWeight: market ? MARKET_WEIGHT : 0,
   };
+}
+
+// ─── In play ────────────────────────────────────────────────────────
+
+// Measured by scripts/backtest-club.mjs: goals before half time, and how a side
+// scores after it when it trails (-) or leads (+), against its rate before kickoff.
+const FIRST_HALF = 0.44;
+const BY_LEAD = { '-3': 1.148, '-2': 1.105, '-1': 1.077, 0: 0.968, 1: 0.946, 2: 0.966, 3: 1.009 };
+// Vecer, Kopriva and Ichiba (2009): ten men score at 2/3 of their rate, the other side at 5/4.
+const TEN_MEN = 2 / 3, AGAINST_TEN = 5 / 4;
+
+/**
+ * Chances while a match is on: what we expected before kickoff, for the time that is left.
+ * @param {{goals:[number,number], score:[number,number], minute:number, reds?:[number,number]}} m
+ */
+export function liveChances({ goals, score, minute, reds = [0, 0] }) {
+  // Two minutes are added to the first half and five to the second, on average.
+  const left = minute < 45 ? 1 - FIRST_HALF * minute / 47 : (1 - FIRST_HALF) * (95 - Math.min(minute, 90)) / 50;
+  const [home, away] = goals.map((rate, i) => {
+    const lead = Math.max(-3, Math.min(3, score[i] - score[1 - i]));
+    const mean = rate * left * BY_LEAD[lead] * TEN_MEN ** reds[i] * AGAINST_TEN ** reds[1 - i];
+    return Array.from({ length: 11 }, (_, k) => poissonPMF(k, mean));
+  });
+  const p = [0, 0, 0];
+  home.forEach((x, h) => away.forEach((y, a) => {
+    const diff = score[0] + h - score[1] - a;
+    p[diff > 0 ? 0 : diff === 0 ? 1 : 2] += x * y;
+  }));
+  const [h, d, a] = p.map(x => Math.round(1000 * x / (p[0] + p[1] + p[2])) / 10);
+  return { home: h, draw: d, away: a };
+}
+
+/** Minute of a match in play. Our score source has none, so it is worked out from the kickoff time. */
+export function minuteOf({ status, minute, date }, now = Date.now()) {
+  if (status === 'PAUSED') return 45;
+  if (minute) return minute;
+  const gone = Math.max(1, Math.floor((now - new Date(date)) / 60000) + 1);
+  return gone <= 62 ? Math.min(gone, 45) : Math.min(gone - 17, 90); // half time and the minutes added before it
 }

@@ -6,16 +6,16 @@ import { usePerformance, useLeague } from '../hooks/useQueries.js';
 import LeagueMark from './LeagueMark.jsx';
 import { Table } from './LeagueView.jsx';
 
-// Upcoming matches where our number is furthest from the bookmakers' average, one side per match.
+// Upcoming matches where our own number, before the odds, is furthest from the bookmakers' average. One side per match.
 function marketGaps(fixtures) {
   return fixtures
     .filter((f) => f.probability?.valueEdges)
     .map((f) => {
       const v = fixtureView(f);
-      const { probabilities: p, valueEdges: e } = f.probability;
+      const { modelProbs, marketProbs, valueEdges: e } = f.probability;
       const side = Math.abs(e.home) >= Math.abs(e.away) ? 'home' : 'away';
       const [team, other] = side === 'home' ? [f.homeTeam, f.awayTeam] : [f.awayTeam, f.homeTeam];
-      return { f, state: v.state, team, opponent: other.name, when: v.when, color: v.pal[side].bar, ours: p[side], market: p[side] - e[side], gap: e[side] };
+      return { f, state: v.state, team, opponent: other.name, when: v.when, color: v.pal[side].bar, ours: modelProbs[side], market: marketProbs[side], gap: e[side] };
     })
     .filter((c) => c.state === 'upcoming' && Math.abs(c.gap) >= 0.5)
     .sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap))
@@ -35,7 +35,7 @@ function Gaps({ fixtures, onSelect }) {
   return (
     <section style={{ padding: 16 }}>
       <RailHead title="Against the bookmakers">
-        Our chance next to the bookmakers' average. A gap means we disagree with them.
+        Our own number, before we look at the odds, next to the bookmakers' average. A gap means we disagree with them.
         {test && ` Don't bet on it: backing every result we rated higher than they did lost ${Math.abs(test.returnPct).toFixed(1)}% of the money staked across ${data.backtest.matches.toLocaleString('en-GB')} past matches.`}
       </RailHead>
       {gaps.length > 0

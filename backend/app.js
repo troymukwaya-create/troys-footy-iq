@@ -75,6 +75,7 @@ import slipShareRouter from './routes/slipShare.js';
 import { hasGithubToken, getLastDispatch } from './services/githubDispatch.js';
 import { getSignalFlags } from './services/wcForm.js';
 import { syncLeagues } from './jobs/leagueSync.js';
+import { hasLiveFeed } from './services/bsd.js';
 
 const app = express();
 
@@ -172,6 +173,7 @@ app.get('/api/status', (_req, res) => {
     apisports: isValidKey(APISPORTS_KEY),
     footballdata: isValidKey(FD_TOKEN),
     claude: isValidKey(CLAUDE_KEY, 20),
+    liveFeed: hasLiveFeed(),
     primarySource,
     usingDemo: primarySource === 'demo',
   });
