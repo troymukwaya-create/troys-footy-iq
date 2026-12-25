@@ -1,10 +1,11 @@
-# Saves every recorded prediction to the ledger branch once a day, before the
+# Saves every recorded prediction to the ledger branch every morning, before the
 # first kickoff. A lost database can then never take the record with it, and the
 # commit dates show that predictions were made before the matches.
 name: ledger-backup
 on:
   schedule:
-    - cron: '20 7 * * *'
+    # GitHub starts these late and sometimes skips one, so there are four. Nothing changed means nothing saved.
+    - cron: '20 5-11/2 * * *'
   workflow_dispatch:
 permissions:
   contents: write
