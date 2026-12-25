@@ -381,6 +381,8 @@ test('the live feed: half time, added time, extra time and the final whistle', o
   assert.ok(m.stats); // a new score does not wipe the statistics
   m = await as({ period: '1st_half', period_started_at: new Date(Date.now() - 46.5 * 60000).toISOString() });
   assert.deepEqual([m.live.label, m.live.minute], ["45+2'", 45]);
+  m = await as({ period: null, period_started_at: null }); // no period said: worked out from the kickoff
+  assert.match(m.live.label, /^About \d+'$/);
   m = await as({ period: 'extra_time', home_score: 1, away_score: 1, extra_time_score: { home: 1, away: 0 } });
   assert.deepEqual([m.live.label, m.live.chances, m.score], ['Extra time', null, { home: 2, away: 1 }]);
   m = await as({ status: 'finished', period: 'FT' });

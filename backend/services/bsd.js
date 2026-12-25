@@ -73,13 +73,16 @@ export async function fetchMissing(id) {
   return out && { home: side('home'), away: side('away'), final };
 }
 
-/** What to show for the clock, and the minute our 90-minute chances work with (null: they don't apply any more). */
+/**
+ * What to show for the clock, and the minute our 90-minute chances work with. null: they don't apply any more.
+ * 0: not said, so it is worked out from the kickoff. Both are always set, or the last answer's would stay.
+ */
 function clockOf({ status, period, period_started_at: started }) {
   if (status === 'finished' || period === 'FT') return { label: 'Full time', minute: null };
   if (status === 'penalties') return { label: 'Penalties', minute: null };
   if (period === 'halftime') return { label: 'Half time', minute: 45 };
-  if (!(period in HALVES)) return { label: 'Extra time', minute: null };
-  if (!started) return {}; // worked out from the kickoff instead
+  if (period === 'extra_time') return { label: 'Extra time', minute: null };
+  if (!started || !(period in HALVES)) return { label: '', minute: 0 };
   // Their own minute can run from the start of the match or of the half: count it ourselves.
   const end = HALVES[period] + 45;
   const gone = HALVES[period] + Math.max(1, Math.ceil((Date.now() - new Date(started)) / 60000));
