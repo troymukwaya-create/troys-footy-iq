@@ -73,14 +73,13 @@ export function decodeSlipFragment(frag) {
 // ─── share URL (server code first, fragment fallback) ───────────────
 // Never throws; always returns a working URL. The fragment fallback means
 // a cold/unreachable backend only costs link prettiness.
-export async function getShareUrl(legs, { evPct = null, visitor = null } = {}) {
+export async function getShareUrl(legs, { visitor = null } = {}) {
   const origin = window.location.origin;
   const clean = sanitizeLegs(legs);
   if (!clean) return null;
   try {
     const res = await client.post('/slip-share', {
       legs: clean,
-      evPct,
       visitor,
     }, { timeout: 4000 });
     if (res.data?.code) return { url: `${origin}/?slip=${res.data.code}`, code: res.data.code, kind: 'code' };
@@ -116,17 +115,16 @@ export async function loadSlipFromUrl() {
 // so the message must carry the picks even if the link gets stripped —
 // that was the original "it only shares the website" failure.
 export function buildSlipText(legs, totals, url) {
-  const lines = legs.map((l, i) => `${i + 1}. ${l.matchLabel} — ${l.outcome} @ ${Number(l.odds).toFixed(2)}`);
-  const odds = totals?.combinedOdds ? ` @ ${totals.combinedOdds.toFixed(2)}×` : '';
-  const edge = totals?.expectedValuePct != null
-    ? `\nModel edge: ${totals.expectedValuePct > 0 ? '+' : ''}${totals.expectedValuePct.toFixed(0)}% vs the bookies` : '';
+  const lines = legs.map((l, i) => `${i + 1}. ${l.matchLabel}: ${l.outcome} @ ${Number(l.odds).toFixed(2)}`);
+  const odds = totals?.combinedOdds ? `, combined odds ${totals.combinedOdds.toFixed(2)}` : '';
+  const chance = totals?.modelImpliedPct != null ? `Chance that all land, by Oddyessa: ${totals.modelImpliedPct.toFixed(1)}%` : null;
   return [
-    `My slip · ${legs.length} leg${legs.length > 1 ? 's' : ''}${odds}`,
+    `My slip: ${legs.length} pick${legs.length > 1 ? 's' : ''}${odds}`,
     '',
     ...lines,
-    edge.trim() ? edge.trim() : null,
+    chance,
     '',
-    url ? `Open it (picks load automatically): ${url}` : null,
-    'via oddyessa.com · data, not betting advice · 18+',
+    url ? `Open it with the picks loaded: ${url}` : null,
+    'From oddyessa.com. Information, not betting advice. 18+',
   ].filter(x => x != null).join('\n');
 }

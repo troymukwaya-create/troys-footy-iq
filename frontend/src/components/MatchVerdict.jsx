@@ -1,15 +1,11 @@
 import React from 'react';
-import { CheckCircle2, XCircle, CircleDot, AlertCircle, Lock, Receipt } from 'lucide-react';
-import { VersusHero, T } from './fixture/primitives.jsx';
+import { CheckCircle2, XCircle, CircleDot, AlertCircle } from 'lucide-react';
 
-const parseScoreStr = (s) => { const m = /^(\d+)\s*[-–:]\s*(\d+)$/.exec(String(s || '').trim()); return m ? { home: +m[1], away: +m[2] } : null; };
-
-// ─── THE CALL — SETTLED ─────────────────────────────────────────────
-// Post-match receipt: the locked pre-match call next to what actually
-// happened. The lean is graded by the probability we gave the result that
-// actually happened — a 57% lean that draws (and we priced the draw ~24%)
-// is INSIDE OUR RANGE, not a miss. Only a genuinely under-weighted result
-// is red, and that scarcity is what makes the red honest.
+// ─── OUR PREDICTION, GRADED ─────────────────────────────────────────
+// The prediction as it stood at kickoff, next to what happened. It is graded
+// by the chance we gave the actual result. Red is only for results we rated
+// unlikely: a 57% favourite that draws, when we had the draw at 24%, is just
+// "not called".
 
 const mono = { fontVariantNumeric: 'tabular-nums', fontFamily: 'var(--font-mono, ui-monospace)' };
 
@@ -23,10 +19,10 @@ const TONE_BORDER = {
   red: 'rgba(239,68,68,0.28)', gold: 'rgba(201,162,39,0.30)',
 };
 const TIER = {
-  ON_READ: { label: 'CALLED', tone: 'green', Icon: CheckCircle2, headline: 'Called it' },
-  IN_RANGE: { label: 'IN RANGE', tone: 'steel', Icon: CircleDot, headline: 'Inside our range' },
-  AGAINST: { label: 'AGAINST THE READ', tone: 'amber', Icon: AlertCircle, headline: 'Against the read' },
-  MISSED: { label: 'MISSED', tone: 'red', Icon: XCircle, headline: 'A genuine miss' },
+  ON_READ: { label: 'Called', tone: 'green', Icon: CheckCircle2, headline: 'Called it' },
+  IN_RANGE: { label: 'Not called', tone: 'steel', Icon: CircleDot, headline: 'Not called' },
+  AGAINST: { label: 'Not called', tone: 'amber', Icon: AlertCircle, headline: 'Not called' },
+  MISSED: { label: 'Missed', tone: 'red', Icon: XCircle, headline: 'We missed this one' },
 };
 
 // Fallback mirror of backend/engine/grading.js — used only if the verdict
@@ -60,19 +56,17 @@ function HitChip({ hit, tone, children }) {
   return <GradeChip tone={t} Icon={TONE_ICON[t] || (hit ? CheckCircle2 : XCircle)}>{children}</GradeChip>;
 }
 
-export function MatchVerdict({ verdict, prob, home, away, homeColor, awayColor }) {
+export function MatchVerdict({ verdict, prob, home, away }) {
   if (!verdict) return null;
 
   const pickName = verdict.predictedOutcome === 'HOME' ? `${home} win`
     : verdict.predictedOutcome === 'AWAY' ? `${away} win` : 'Draw';
-  const pickColor = verdict.predictedOutcome === 'HOME' ? homeColor
-    : verdict.predictedOutcome === 'AWAY' ? awayColor : 'var(--text-secondary)';
   const actualName = verdict.actualOutcome === 'HOME' ? `${home} won`
     : verdict.actualOutcome === 'AWAY' ? `${away} won` : 'Draw';
 
   const sl = verdict.scoreline;
   const lockedTime = verdict.lockedAt
-    ? new Date(verdict.lockedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    ? new Date(verdict.lockedAt).toLocaleString('en-GB', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
     : null;
 
   // Graded outcome (backend) with a local fallback so the receipt is honest
@@ -84,7 +78,7 @@ export function MatchVerdict({ verdict, prob, home, away, homeColor, awayColor }
   const pActualPct = og?.pActual != null ? Math.round(og.pActual * 100) : null;
   const blurb = verdict.gradeBlurb
     || (og?.tier && og.tier !== 'ON_READ' && pActualPct != null
-      ? `Our lean missed, but ${actualName.replace(' won', '').toLowerCase().includes('draw') ? 'the draw' : actualName.toLowerCase()} was the ${pActualPct}% result — ${og.tier === 'MISSED' ? 'a genuine miss.' : 'inside the range we priced.'}`
+      ? `We gave the actual result a ${pActualPct}% chance.`
       : null);
   const headline = verdict.assessment?.headline || t.headline;
 
@@ -98,29 +92,11 @@ export function MatchVerdict({ verdict, prob, home, away, homeColor, awayColor }
         : `${decided.advanced} won it ${decided.finalScore?.home}–${decided.finalScore?.away} in extra time`)
     : null;
 
-  // Settled seam banner — the matchup motif with the final score on the fold.
-  const hv = {
-    home, away, league: '', stage: '', state: 'settled',
-    score: parseScoreStr(sl?.actual), prob: null, kickoff: '',
-  };
-
   return (
-    <div className="card" style={{ padding: 0, border: `1px solid ${TONE_BORDER[tone]}`, overflow: 'hidden', isolation: 'isolate' }}>
-      <VersusHero v={hv} t={{ accent: T.accent, colorMode: 'nation', density: 5, flagBg: false }}
-        h={120} meta codes codeSize={18} disc={20} seam={[60, 40]} discTop={48} />
-      <div style={{ padding: 18 }}>
-      {/* Header — what this card is */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-          <Receipt size={13} style={{ color: 'var(--accent)' }} />
-          <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.08em', color: 'var(--text-muted)' }}>THE CALL — SETTLED</span>
-        </div>
-        {lockedTime && (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, color: 'var(--text-muted)' }}>
-            <Lock size={11} />
-            Locked {lockedTime} UTC — before kickoff, on the record
-          </span>
-        )}
+    <div className="card" style={{ padding: 18, border: `1px solid ${TONE_BORDER[tone]}` }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
+        <h3 className="section-title">Our prediction, graded</h3>
+        {lockedTime && <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>Last updated {lockedTime}, before kickoff</span>}
       </div>
 
       {/* Verdict headline */}
@@ -136,9 +112,9 @@ export function MatchVerdict({ verdict, prob, home, away, homeColor, awayColor }
       {/* Said vs happened */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
         <div style={{ padding: '12px 14px', borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-subtle)' }}>
-          <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--text-muted)', marginBottom: 6 }}>WE SAID</div>
-          <div style={{ fontSize: 14, fontWeight: 800, color: pickColor }}>
-            {pickName} <span style={{ ...mono, color: 'var(--text-primary)' }}>{Math.round(verdict.predictedProb)}%</span>
+          <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginBottom: 6 }}>We said</div>
+          <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-primary)' }}>
+            {pickName} <span style={mono}>{Math.round(verdict.predictedProb)}%</span>
           </div>
           {sl?.predicted && (
             <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginTop: 4 }}>
@@ -147,11 +123,11 @@ export function MatchVerdict({ verdict, prob, home, away, homeColor, awayColor }
           )}
         </div>
         <div style={{ padding: '12px 14px', borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-subtle)' }}>
-          <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--text-muted)', marginBottom: 6 }}>WHAT HAPPENED</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginBottom: 6 }}>What happened</div>
           <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-primary)' }}>
             {actualName} <span style={mono}>{sl?.actual || ''}</span>
           </div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginTop: 4 }}>{decided ? 'After 90 minutes' : 'Full-time, 90 minutes'}</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginTop: 4 }}>After 90 minutes</div>
           {deciderText && (
             <div style={{ fontSize: 11.5, fontWeight: 700, color: TONE.gold, marginTop: 5 }}>
               {deciderText}
@@ -163,13 +139,13 @@ export function MatchVerdict({ verdict, prob, home, away, homeColor, awayColor }
       {/* Every call, settled */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
         <GradeChip tone={tone} Icon={t.Icon}>
-          {t.label} — {pickName}{pActualPct != null && og?.tier !== 'ON_READ' ? ` · ${pActualPct}% result` : ''}
+          {t.label}: {pickName}
         </GradeChip>
         {sl && (
           <HitChip hit={!!sl.exact} tone={sl.exact ? 'gold' : 'steel'}>
-            {sl.exact ? `Exact score — ${sl.predicted}`
-              : sl.rankInTop ? `Score ${sl.actual} was our #${sl.rankInTop} scoreline`
-              : `Score — said ${sl.predicted}, got ${sl.actual}`}
+            {sl.exact ? `Exact score: ${sl.predicted}`
+              : sl.rankInTop ? `${sl.actual} was number ${sl.rankInTop} on our list of scores`
+              : `Score: we said ${sl.predicted}, it finished ${sl.actual}`}
           </HitChip>
         )}
         {(verdict.marketCalls || []).map((c, i) => (
@@ -180,18 +156,17 @@ export function MatchVerdict({ verdict, prob, home, away, homeColor, awayColor }
       {/* Brier — the score we keep on ourselves */}
       {verdict.brier != null && (
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '10px 12px', borderRadius: 10, background: 'var(--accent-muted)', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)' }}>This match's Brier</span>
-          <span style={{ ...mono, fontSize: 16, fontWeight: 800, color: 'var(--accent)' }}>{Number(verdict.brier).toFixed(3)}</span>
-          <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-            (0 = perfect, 0.25 ≈ coin flip) · {verdict.inLedger ? 'counted in our public track record' : 'entering the public ledger shortly'}
+          <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>Error score</span>
+          <span style={{ ...mono, fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>{Number(verdict.brier).toFixed(3)}</span>
+          <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+            0 is perfect, 0.222 is a pure guess.{verdict.inLedger ? ' It counts in our track record.' : ''}
           </span>
         </div>
       )}
 
-      <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.55, marginTop: 12 }}>
-        This is the prediction exactly as it was locked before kickoff — nothing here was edited after the final whistle. Misses stay on the record too.
-      </div>
-      </div>
+      <p style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.55, marginTop: 12 }}>
+        This is the prediction as it stood at kickoff. We never edit one afterwards, and misses stay on the record.
+      </p>
     </div>
   );
 }

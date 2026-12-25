@@ -4,10 +4,11 @@
 // sharp — so the headline number partly belongs to Pinnacle, not to us. The
 // cross-vendor council's verdict: until we know whether the PURE model adds
 // signal over the market, the "sell the engine" (B2B / Act IV) story is
-// unproven. This computes three Briers over our own scored World Cup matches
+// unproven. This computes three Briers over our own scored league matches
 // — blended, pure-model, market-only — plus closing-line value, all from data
-// the lock job already stores (features.modelProbs / features.marketProbs in
-// each locked row; consensus snapshots in odds_history).
+// stored with each prediction (features.modelProbs / features.marketProbs;
+// consensus snapshots in odds_history). Only matches that had odds count, so
+// the three numbers are always about the same matches.
 //
 // Read it honestly: if pureModel ≈ marketOnly we have a great consumer trust
 // product and no licensable edge yet; if pureModel beats / independently adds
@@ -15,6 +16,7 @@
 
 import { safeQuery, isDbAvailable } from '../db/index.js';
 import { SHADOW_VERSIONS } from '../engine/shadowPredict.js';
+import { CLUB_MODEL_VERSION } from '../engine/clubModel.js';
 
 const WC_MODEL = 'wc-elo-market-v1';
 
@@ -42,7 +44,6 @@ function safeJson(s) { try { return JSON.parse(s); } catch { return null; } }
 export async function computeLedger() {
   if (!isDbAvailable()) return { blended: null, pureModel: null, marketOnly: null, clv: null, n: 0 };
 
-  // Scored WC predictions with the stored model+market probabilities.
   const r = await safeQuery(`
     SELECT p.id, p.fixture_id, p.features, p.actual_result,
            mp.brier_score AS blended_brier
@@ -50,10 +51,10 @@ export async function computeLedger() {
     JOIN model_performance mp ON mp.prediction_id = p.id
     WHERE p.model_version = $1
       AND p.actual_result IS NOT NULL
-      AND p.features IS NOT NULL
+      AND p.features->'marketProbs'->>'home' IS NOT NULL
     ORDER BY mp.created_at DESC
-    LIMIT 500
-  `, [WC_MODEL]);
+    LIMIT 5000
+  `, [CLUB_MODEL_VERSION]);
 
   const rows = r?.rows || [];
   const blendedArr = [], pureArr = [], marketArr = [];

@@ -3,11 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 /**
  * Lightweight pull-to-refresh for a scrollable element.
  * Engages only when the element is scrolled to the top and the user drags down.
- * Returns a ref to attach to the scroll container + the current pull distance
+ * Takes the ref of the scroll container, returns the current pull distance
  * and a refreshing flag for rendering an indicator.
  */
-export function usePullToRefresh(onRefresh, { threshold = 70, max = 90 } = {}) {
-  const ref = useRef(null);
+export function usePullToRefresh(onRefresh, ref, { threshold = 70, max = 90 } = {}) {
   const [pull, setPull] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const pullRef = useRef(0);
@@ -19,17 +18,19 @@ export function usePullToRefresh(onRefresh, { threshold = 70, max = 90 } = {}) {
     let startY = 0;
     let pulling = false;
 
+    // on phones the document scrolls, on desktop the element does
+    const atTop = () => el.scrollTop <= 0 && window.scrollY <= 0;
     const setP = (v) => { pullRef.current = v; setPull(v); };
 
     const onStart = (e) => {
       if (refreshingRef.current) { pulling = false; return; }
-      if (el.scrollTop <= 0) { startY = e.touches[0].clientY; pulling = true; }
+      if (atTop()) { startY = e.touches[0].clientY; pulling = true; }
       else pulling = false;
     };
     const onMove = (e) => {
       if (!pulling || refreshingRef.current) return;
       const dy = e.touches[0].clientY - startY;
-      if (dy > 0 && el.scrollTop <= 0) {
+      if (dy > 0 && atTop()) {
         const dist = Math.min(dy * 0.5, max);
         setP(dist);
         if (dist > 5 && e.cancelable) e.preventDefault(); // take over the gesture
@@ -60,7 +61,7 @@ export function usePullToRefresh(onRefresh, { threshold = 70, max = 90 } = {}) {
       el.removeEventListener('touchmove', onMove);
       el.removeEventListener('touchend', onEnd);
     };
-  }, [onRefresh, threshold, max]);
+  }, [onRefresh, ref, threshold, max]);
 
-  return { ref, pull, refreshing };
+  return { pull, refreshing };
 }

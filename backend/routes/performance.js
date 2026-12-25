@@ -5,14 +5,21 @@
 // GET /api/predictions            → Stored predictions
 // GET /api/predictions/:matchId   → Prediction for specific match
 
+import fs from 'node:fs';
 import { Router } from 'express';
 import { safeQuery, isDbAvailable } from '../db/index.js';
 import { getPredictions, getPredictionByMatch } from '../services/predictionService.js';
 import { computeLedger, computeShadowLedger } from '../services/ledger.js';
 import { fanbrainFlagState } from '../config/fanbrainFlags.js';
 import { LOCKED_MODEL_VERSIONS } from '../services/wcDisplayPrediction.js';
+import { cacheFor } from '../services/cdnCache.js';
 
 const router = Router();
+
+// scripts/backtest-club.mjs --write
+const BACKTEST = JSON.parse(fs.readFileSync(new URL('../config/clubBacktest.json', import.meta.url), 'utf8'));
+// Final totals of the World Cup ledger. Its match-by-match rows went down with the old database.
+const WORLD_CUP_2026 = { matches: 104, correct: 66, accuracy: 63.5, brier: 0.1693, marketBrier: 0.1624 };
 
 // ─── GET /api/performance/shadow ────────────────────────────────────
 // Mission Control for the fan-brain shadow tracks: the flag state, the published
@@ -38,7 +45,7 @@ router.get('/', async (req, res) => {
     if (!isDbAvailable()) {
       return res.json({
         error: false,
-        data: { message: 'Database not connected — no performance data available.' },
+        data: { message: 'Database not connected — no performance data available.', backtest: BACKTEST, worldCup: WORLD_CUP_2026 },
       });
     }
 
@@ -69,18 +76,21 @@ router.get('/', async (req, res) => {
       LIMIT 20
     `);
 
-    // Per-league performance breakdown
     const perLeague = await safeQuery(`
-      SELECT
-        p.home_team, p.away_team,
-        mp.actual_outcome,
-        mp.prediction_correct,
-        COUNT(*) OVER () as total
+      SELECT p.league_code AS code, COUNT(*)::int AS total_predictions,
+             COUNT(*) FILTER (WHERE mp.prediction_correct)::int AS correct,
+             ROUND(AVG(mp.brier_score)::numeric, 4) AS avg_brier
       FROM model_performance mp
       JOIN predictions p ON mp.prediction_id = p.id
-      ORDER BY mp.created_at DESC
-      LIMIT 100
-    `);
+      WHERE p.model_version = ANY($1)
+      GROUP BY p.league_code
+      ORDER BY 2 DESC
+    `, [LOCKED_MODEL_VERSIONS]);
+
+    // Recorded, not played yet.
+    const open = await safeQuery(`
+      SELECT COUNT(*)::int AS n FROM predictions p JOIN fixtures f ON f.id = p.fixture_id
+      WHERE p.model_version = ANY($1) AND f.status = 'SCHEDULED' AND f.match_date > NOW()`, [LOCKED_MODEL_VERSIONS]);
 
     // Per-model ledger: WC, friendlies and club models are different
     // prediction problems — each keeps its own public track record so no
@@ -110,13 +120,18 @@ router.get('/', async (req, res) => {
     try { ledger = await computeLedger(); }
     catch (e) { console.warn('[performance] ledger compute failed:', e.message); }
 
+    // Only complete answers are worth keeping: a failed query comes back as null.
+    if (overall && perModel && runs && perLeague && open && ledger) cacheFor(res, 1800);
     res.json({
       error: false,
       data: {
         overall: overall?.rows?.[0] || null,
+        open: open?.rows[0].n ?? null,
+        backtest: BACKTEST,
+        worldCup: WORLD_CUP_2026,
         perModel: perModel?.rows || [],
         runs: runs?.rows || [],
-        recentPredictions: perLeague?.rows || [],
+        perLeague: perLeague?.rows || [],
         ledger,
       },
     });

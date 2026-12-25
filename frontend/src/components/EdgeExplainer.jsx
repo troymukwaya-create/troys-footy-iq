@@ -1,23 +1,19 @@
 // ─── EDGE EXPLAINER ─────────────────────────────────────────────────
-// The Edge tab stacked three widgets with zero narrative — first-time
-// visitors saw "Slips", "Edge", "Parlay" jargon and didn't know what any
-// of it was FOR. This header gives the tab one story in plain language,
-// and is honest about what we are (analysis) and aren't (a bookmaker) —
-// which also pre-frames the affiliate hand-off later: today you copy the
-// slip, tomorrow the same button deep-links it.
+// How to read our chance against the bookmakers'. The site says this in
+// AIInsightsPanel; this card is for the Claude Design library
+// (.design-sync/ds-entry.jsx).
 
 import React from 'react';
-import { EdgePanel } from './fixture/edgeCards.jsx';
+import { T } from './fixture/primitives.jsx';
+import { GapBar, RailHead } from './fixture/edgeCards.jsx';
 
-// The Edge rail's lead: the "what is the edge" explainer + a live model-vs-market
-// demo bar (the oxblood IS the edge), from the Claude Design Home rail.
 export function EdgeExplainer() {
   return (
-    <div style={{ padding: '16px 16px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
-      <EdgePanel />
-      <p style={{ fontSize: 10.5, color: 'var(--text-muted)', lineHeight: 1.5, margin: '14px 0 0' }}>
-        Oddyessa doesn't take bets — we show you where the value is, you place it where you play. 18+, bet responsibly.
-      </p>
+    <div style={{ padding: 16 }}>
+      <RailHead title="Us and the bookmakers">
+        The bar is our chance, the white tick is the bookmakers' average. A gap means we disagree with them. Don't bet on it.
+      </RailHead>
+      <GapBar ours={58} market={49} color={T.accent} h={9} />
     </div>
   );
 }

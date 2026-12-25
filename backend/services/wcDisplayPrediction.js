@@ -26,6 +26,7 @@ import { getMatchWeather, weatherNote } from './weather.js';
 import { lineupAwareAvailability } from './lineups.js';
 import { motivationFactor, stakesTag } from '../engine/stakes.js';
 import { safeQuery, isDbAvailable } from '../db/index.js';
+import { CLUB_MODEL_VERSION } from '../engine/clubModel.js';
 
 const MODEL_VERSION = 'wc-elo-market-v1';
 // International friendlies are locked + scored under their own model version
@@ -35,7 +36,7 @@ export const INTL_MODEL_VERSION = 'intl-elo-market-v1';
 // The only model versions whose results may enter the public headline
 // ledger (routes/performance.js `overall`). Experimental tracks score
 // into perModel under their own version but never dilute this list.
-export const LOCKED_MODEL_VERSIONS = [MODEL_VERSION, INTL_MODEL_VERSION];
+export const LOCKED_MODEL_VERSIONS = [MODEL_VERSION, INTL_MODEL_VERSION, CLUB_MODEL_VERSION];
 const PRE_LOCK_TTL_S = 600;     // pre-lock predictions shared for 10 min
 const TOA_EVENTS_TTL_S = 600;   // one odds snapshot shared by all callers
 

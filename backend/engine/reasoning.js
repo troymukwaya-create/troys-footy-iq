@@ -32,28 +32,30 @@ export function buildReasoning({ homeName, awayName, prediction, homeStats, away
   // 2. Recent form
   const fmt = (s) => (s?.form && s.form !== 'N/A') ? s.form.split('').slice(0, 5).join('-') : null;
   const hf = fmt(homeStats), af = fmt(awayStats);
-  if (hf) reasons.push({ key: 'form', favors: 'home', text: `${homeName} recent form: ${hf}.` });
-  if (af) reasons.push({ key: 'form', favors: 'away', text: `${awayName} recent form: ${af}.` });
+  if (hf) reasons.push({ key: 'form', favors: 'home', text: `${homeName}, latest results first: ${hf}.` });
+  if (af) reasons.push({ key: 'form', favors: 'away', text: `${awayName}, latest results first: ${af}.` });
 
   // 3. Goals (attack / defence)
   if (homeStats?.avgGoalsFor != null && awayStats?.avgGoalsFor != null) {
+    const span = homeStats.played && homeStats.played === awayStats.played ? `in their last ${homeStats.played}` : 'in recent matches';
     reasons.push({ key: 'goals', favors: 'even',
-      text: `${homeName} average ${homeStats.avgGoalsFor} scored / ${homeStats.avgGoalsAgainst} conceded; ${awayName} ${awayStats.avgGoalsFor} / ${awayStats.avgGoalsAgainst}.` });
+      text: `Goals per match ${span}: ${homeName} score ${homeStats.avgGoalsFor} and concede ${homeStats.avgGoalsAgainst}, ${awayName} score ${awayStats.avgGoalsFor} and concede ${awayStats.avgGoalsAgainst}.` });
   }
 
   // 3b. Defensive record (clean sheets) — from deep recent form
   for (const [side, st, name] of [['home', homeStats, homeName], ['away', awayStats, awayName]]) {
     if (st && st.cleanSheets != null && st.played >= 4 && st.cleanSheets >= Math.ceil(st.played / 2)) {
-      reasons.push({ key: 'defense', favors: side, text: `${name} are defensively solid — ${st.cleanSheets} clean sheets in their last ${st.played}.` });
+      reasons.push({ key: 'defense', favors: side, text: `${name} kept ${st.cleanSheets} clean sheets in their last ${st.played}.` });
     }
   }
 
   // 4. Head-to-head
-  if (h2h && h2h.totalMatches > 0) {
+  if (h2h?.totalMatches > 1) { // a single meeting is covered by "Last meeting" below
     const hw = h2h.homeWins || 0, aw = h2h.awayWins || 0, dr = h2h.draws || 0, tot = h2h.totalMatches;
-    if (hw > aw) reasons.push({ key: 'h2h', favors: 'home', text: `${homeName} have the head-to-head edge — won ${hw} of the last ${tot} meetings.` });
-    else if (aw > hw) reasons.push({ key: 'h2h', favors: 'away', text: `${awayName} have the head-to-head edge — won ${aw} of the last ${tot} meetings.` });
-    else reasons.push({ key: 'h2h', favors: 'even', text: `Evenly matched historically (${hw}-${dr}-${aw} across ${tot} meetings).` });
+    const won = (n) => (n === tot ? `the last ${tot}` : `${n} of the last ${tot}`);
+    if (hw > aw) reasons.push({ key: 'h2h', favors: 'home', text: `${homeName} won ${won(hw)} meetings.` });
+    else if (aw > hw) reasons.push({ key: 'h2h', favors: 'away', text: `${awayName} won ${won(aw)} meetings.` });
+    else reasons.push({ key: 'h2h', favors: 'even', text: `Level over the last ${tot} meetings: ${hw} wins each, ${dr} drawn.` });
   }
 
   // 4b. Last meeting result (often the most telling single data point)
@@ -65,23 +67,24 @@ export function buildReasoning({ homeName, awayName, prediction, homeStats, away
     }
   }
 
-  // 5. Market agreement / value edge
+  // 5. Where the bookmakers stand
   const mk = prediction?.marketProbs, ve = prediction?.valueEdges;
-  if (mk && ve && favName && favoured !== 'even') {
-    const edge = ve[favoured];
-    if (edge >= 4) reasons.push({ key: 'value', favors: favoured, text: `Value spotted — our model rates ${favName} ${pct(p[favoured])}%, about ${Math.round(edge)}% higher than the bookmakers.` });
-    else if (edge <= -4) reasons.push({ key: 'market', favors: 'even', text: `Bookmakers are higher on ${favName} than our model — we stay more cautious here.` });
-    else reasons.push({ key: 'market', favors: favoured, text: `The bookmakers agree — ${favName} are favourites too.` });
+  if (mk && ve && favName) {
+    const theirs = mk.home >= mk.draw && mk.home >= mk.away ? 'home' : mk.away >= mk.draw ? 'away' : 'draw';
+    const edge = Math.round(ve[favoured]);
+    if (theirs !== favoured) reasons.push({ key: 'market', favors: theirs === 'draw' ? 'even' : theirs, text: `The bookmakers lean the other way, towards ${{ home: homeName, away: awayName, draw: 'a draw' }[theirs]}.` });
+    else if (Math.abs(edge) >= 4) reasons.push({ key: 'market', favors: favoured, text: `The bookmakers also have ${favName} as favourites, ${Math.abs(edge)} points ${edge > 0 ? 'lower' : 'higher'} than we do.` });
+    else reasons.push({ key: 'market', favors: favoured, text: `The bookmakers also have ${favName} as favourites.` });
   }
 
   // 6. Most likely scoreline
   const top = prediction?.topScorelines?.[0];
-  if (top) reasons.push({ key: 'scoreline', favors: 'even', text: `Most likely result: ${top.score} (${pct(top.probability)}% chance).` });
+  if (top) reasons.push({ key: 'scoreline', favors: 'even', text: `Most likely score: ${top.score} (${pct(top.probability)}%).` });
 
   return {
     favoured,
     favName,
-    headline: favName ? `${favName} ${pct(p[favoured])}% — here's why` : `A tight one — here's the read`,
+    headline: favName ? `Why ${favName} ${pct(p[favoured])}%` : 'Why it is this close',
     reasons,
   };
 }

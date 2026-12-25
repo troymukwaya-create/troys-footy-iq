@@ -32,9 +32,8 @@ console.log(`  THE_ODDS_API_KEY:  ${isValidKey(THE_ODDS_KEY) ? 'YES (' + THE_ODD
 console.log(`  DATABASE_URL:      ${DB_URL ? 'YES' : 'NO'}`);
 console.log('==========================================');
 
-if (!isValidKey(APISPORTS_KEY) && !isValidKey(FD_TOKEN)) {
-  console.warn('⚠️  No API keys configured — app will use demo data.');
-  console.warn('   Set APISPORTS_KEY or FOOTBALLDATA_TOKEN in backend/.env');
+if (!isValidKey(FD_TOKEN)) {
+  console.warn('⚠️  FOOTBALLDATA_TOKEN is not set: no new matches or scores can be fetched.');
 }
 
 import express from 'express';
@@ -75,6 +74,7 @@ import slipsRouter from './routes/slips.js';
 import slipShareRouter from './routes/slipShare.js';
 import { hasGithubToken, getLastDispatch } from './services/githubDispatch.js';
 import { getSignalFlags } from './services/wcForm.js';
+import { syncLeagues } from './jobs/leagueSync.js';
 
 const app = express();
 
@@ -177,6 +177,13 @@ app.get('/api/status', (_req, res) => {
   });
 });
 
+// ─── SYNC ───────────────────────────────────────────────────────────
+// Called by Vercel's schedule (vercel.json). Safe for anyone to call: it only
+// does what is due.
+app.get('/api/sync', async (_req, res) => {
+  res.set('Cache-Control', 'no-store').json(await syncLeagues());
+});
+
 // ─── ROUTES (with defensive wrappers) ───────────────────────────────
 function safeMount(path, router, name) {
   try {
@@ -213,10 +220,6 @@ safeMount('/api/admin', adminRouter, 'admin');         // CEO command center (to
 safeMount('/api/admin', adminDetailRouter, 'admin-detail'); // drill-down detail endpoints
 safeMount('/api/admin', adminOpsRouter, 'admin-ops');  // mission control: ops feed + buttons
 
-// Debug / integrity routes — served from the fixtures router
-// GET /api/debug/fixtures-integrity
-app.use('/api/debug', fixturesRouter);
-
 // ─── MODEL PERFORMANCE ENDPOINT ─────────────────────────────────────
 app.get('/api/model/performance', async (_req, res) => {
   try {
@@ -236,11 +239,18 @@ app.get('/api/model/performance', async (_req, res) => {
   }
 });
 
+// ─── ERRORS ─────────────────────────────────────────────────────────
+// A route that throws ends up here. Answering 500 lets the CDN keep serving its
+// last good copy.
+app.use((err, req, res, next) => {
+  console.error(`[ERROR] ${req.method} ${req.path}:`, err.message);
+  if (res.headersSent) return next(err);
+  res.status(err.status || 500).set('Cache-Control', 'no-store').json({ error: true, message: 'Something went wrong on our side.' });
+});
+
 // ─── LAZY BOOTSTRAP ─────────────────────────────────────────────────
 // Serverless has no startup hook, so init runs on the first request of an
-// instance and is memoized for the rest of its life. Deliberately excludes
-// seedInitialData() and precomputeDemoPredictions() — both are expensive and
-// seeding spends football-data.org quota. Those remain in server.js.
+// instance and is memoized for the rest of its life.
 const BOOTSTRAP_RETRY_MS = 30_000;
 let readyPromise = null;
 let lastFailureAt = 0;

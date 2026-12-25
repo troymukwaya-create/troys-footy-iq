@@ -66,9 +66,13 @@ function detectOS(ua = '') {
 const clamp = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
 
 router.post('/', async (req, res) => {
-  // Always 204 fast — the client never waits on analytics.
+  // Store first, answer after: once the answer is out, Vercel freezes the
+  // function and a write still on its way breaks the database connection.
+  await record(req);
   res.status(204).end();
+});
 
+async function record(req) {
   try {
     if (!isDbAvailable()) return;
     const ua = req.headers['user-agent'] || '';
@@ -98,6 +102,6 @@ router.post('/', async (req, res) => {
   } catch {
     // swallow — analytics must never surface an error
   }
-});
+}
 
 export default router;

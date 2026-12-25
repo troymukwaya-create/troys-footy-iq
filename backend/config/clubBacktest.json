@@ -1,0 +1,103 @@
+{
+ "seasons": [
+  "2425",
+  "2526",
+  "2627"
+ ],
+ "matches": 7125,
+ "base": {
+  "brier": 0.2175,
+  "accuracy": 43.2
+ },
+ "ratings": {
+  "brier": 0.1955,
+  "accuracy": 51.9
+ },
+ "blend": {
+  "brier": 0.1943,
+  "accuracy": 52.4
+ },
+ "market": {
+  "brier": 0.1943,
+  "accuracy": 52.6
+ },
+ "closing": {
+  "brier": 0.1937,
+  "accuracy": 53.1
+ },
+ "higherThanMarket": {
+  "bets": 10803,
+  "returnPct": -8.4
+ },
+ "bySeason": {
+  "2425": {
+   "matches": 2916,
+   "base": {
+    "brier": 0.2174,
+    "accuracy": 43.2
+   },
+   "ratings": {
+    "brier": 0.1944,
+    "accuracy": 52.7
+   },
+   "blend": {
+    "brier": 0.193,
+    "accuracy": 52.6
+   },
+   "market": {
+    "brier": 0.1928,
+    "accuracy": 52.8
+   },
+   "closing": {
+    "brier": 0.1919,
+    "accuracy": 53.8
+   }
+  },
+  "2526": {
+   "matches": 2916,
+   "base": {
+    "brier": 0.2175,
+    "accuracy": 43.3
+   },
+   "ratings": {
+    "brier": 0.1966,
+    "accuracy": 51.2
+   },
+   "blend": {
+    "brier": 0.1954,
+    "accuracy": 52
+   },
+   "market": {
+    "brier": 0.1954,
+    "accuracy": 52.5
+   },
+   "closing": {
+    "brier": 0.1952,
+    "accuracy": 52.5
+   }
+  },
+  "2627": {
+   "matches": 1293,
+   "base": {
+    "brier": 0.2176,
+    "accuracy": 43
+   },
+   "ratings": {
+    "brier": 0.1957,
+    "accuracy": 51.7
+   },
+   "blend": {
+    "brier": 0.1948,
+    "accuracy": 53
+   },
+   "market": {
+    "brier": 0.1949,
+    "accuracy": 52.4
+   },
+   "closing": {
+    "brier": 0.1943,
+    "accuracy": 52.7
+   }
+  }
+ }
+}

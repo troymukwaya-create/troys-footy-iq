@@ -1,6 +1,7 @@
 // ─── AUTH ROUTES (passwordless) ─────────────────────────────────────
 // POST /api/auth/request  {email}  → email a magic sign-in link
 // POST /api/auth/verify   {token}  → exchange link token for a session
+// GET  /api/auth/options           → which sign-in methods are set up
 // GET  /api/auth/me                → current user (Bearer session)
 // POST /api/auth/logout            → end the session
 
@@ -10,9 +11,17 @@ import {
   requestLoginLink, verifyLoginToken, findOrCreateUser,
   createSession, destroySession, requireAuth,
 } from '../services/auth.js';
+import { emailEnabled } from '../services/email.js';
+import { cacheFor } from '../services/cdnCache.js';
 
 const router = Router();
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+// The site shows its sign-in button only when one of these works here.
+router.get('/options', (req, res) => {
+  cacheFor(res, 1800);
+  res.json({ email: emailEnabled(), google: !!process.env.GOOGLE_CLIENT_ID });
+});
 
 router.post('/request', async (req, res) => {
   try {

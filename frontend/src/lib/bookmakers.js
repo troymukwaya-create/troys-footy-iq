@@ -63,7 +63,7 @@ export const BOOKMAKERS = [
     markets: { '1X2': 'Resultado Final (1X2)', OU25: 'Total de Goles +/- 2.5', BTTS: 'Ambos Equipos Anotan' },
   },
   {
-    id: 'other', name: 'My book isn’t listed', region: '', url: null,
+    id: 'other', name: 'Another bookmaker', region: '', url: null,
     markets: STD,
   },
 ];
@@ -91,14 +91,14 @@ export function formatForBookmaker(legs, totals, book) {
   const lines = legs.map((l, i) =>
     `${i + 1}. ${l.matchLabel}\n   ${marketLabelFor(book, l.marketType)} → ${l.outcome} @ ${Number(l.odds).toFixed(2)}`
   );
-  const combined = totals?.combinedOdds ? `Combined odds: ${totals.combinedOdds.toFixed(2)}×` : null;
+  const combined = totals?.combinedOdds ? `Combined odds: ${totals.combinedOdds.toFixed(2)}` : null;
   return [
-    `SLIP — REBUILD AT ${name}`,
+    `SLIP FOR ${name}`,
     '',
     ...lines,
     '',
     combined,
-    'Prices move — your book may show slightly different odds.',
-    'via oddyessa.com · 18+ · bet what you can afford',
-  ].filter(Boolean).join('\n');
+    'Odds move, so yours may differ a little.',
+    'From oddyessa.com. 18+, bet only what you can afford to lose.',
+  ].filter(x => x != null).join('\n');
 }

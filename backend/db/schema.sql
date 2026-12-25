@@ -638,6 +638,25 @@ INSERT INTO leagues (code, name, country, source)
 VALUES ('FR', 'International Friendlies', 'World', 'apisports')
 ON CONFLICT (code) DO NOTHING;
 
+-- The leagues the site covers (constants/leagues.js). jobs/leagueSync.js
+-- attaches every match to one of these rows.
+INSERT INTO leagues (code, name, country, source) VALUES
+  ('PL',  'Premier League',   'England',     'footballdata'),
+  ('PD',  'La Liga',          'Spain',       'footballdata'),
+  ('BL1', 'Bundesliga',       'Germany',     'footballdata'),
+  ('SA',  'Serie A',          'Italy',       'footballdata'),
+  ('FL1', 'Ligue 1',          'France',      'footballdata'),
+  ('CL',  'Champions League', 'Europe',      'footballdata'),
+  ('DED', 'Eredivisie',       'Netherlands', 'footballdata'),
+  ('PPL', 'Primeira Liga',    'Portugal',    'footballdata'),
+  ('ELC', 'Championship',     'England',     'footballdata')
+ON CONFLICT (code) DO NOTHING;
+ALTER TABLE teams ADD COLUMN IF NOT EXISTS tla VARCHAR(5);      -- three-letter code, e.g. ARS
+ALTER TABLE fixtures ADD COLUMN IF NOT EXISTS matchday INT;
+ALTER TABLE fixtures ADD COLUMN IF NOT EXISTS stage VARCHAR(30);  -- REGULAR_SEASON, LAST_16, FINAL...
+CREATE INDEX IF NOT EXISTS idx_fixtures_home ON fixtures(home_team_id);
+CREATE INDEX IF NOT EXISTS idx_fixtures_away ON fixtures(away_team_id);
+
 -- ─── Predictions integrity ──────────────────────────────────────────
 -- 1) Dedupe: keep the NEWEST prediction per (fixture, model), delete the
 --    rest (and their dependent rows) so each fixture is scored once.

@@ -1,14 +1,13 @@
 // ─── TEAM MARK ──────────────────────────────────────────────────────
-// One consistent team identity chip everywhere. National teams get a
-// flat rectangular flag (flagcdn — same source as the tile bleeds);
-// clubs keep their crest. Fixes the mismatch where Grenada showed an
-// FA badge next to neighbours showing clean flags.
+// One consistent team identity chip everywhere: the club badge when there
+// is one, otherwise a flat rectangular flag (flagcdn — same source as the
+// tile bleeds). Badge first, because "Monaco" is a club and a country.
 
 import React from 'react';
 import { flagUrl } from '../constants/nationFlags.js';
 
 export default function TeamMark({ name, crest, size = 40 }) {
-  const flag = flagUrl(name, size > 28 ? 160 : 80);
+  const flag = crest ? null : flagUrl(name, size > 28 ? 160 : 80);
 
   if (flag) {
     return (

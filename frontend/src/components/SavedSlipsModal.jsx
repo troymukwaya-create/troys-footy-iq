@@ -1,71 +1,62 @@
 import React, { useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Trash2, X } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
 import { useStore } from '../store/useStore.js';
+import { Dialog } from './ui/Dialog.jsx';
+
+const note = { color: 'var(--text-secondary)', fontSize: 13.5, padding: '26px 0', textAlign: 'center', lineHeight: 1.5 };
 
 export function SavedSlipsModal() {
-  const { slipsOpen, closeSlips, authedFetch, user } = useAuth();
+  const { slipsOpen, user } = useAuth();
+  return slipsOpen && user ? <Slips /> : null;
+}
+
+function Slips() {
+  const { closeSlips, authedFetch } = useAuth();
   const { addParlaySelection, clearParlay } = useStore();
-  const [slips, setSlips] = useState(null);
+  const [slips, setSlips] = useState(null); // null while loading
+  const [problem, setProblem] = useState(null);
 
   useEffect(() => {
-    if (!slipsOpen || !user) return;
-    setSlips(null);
     authedFetch('/slips')
-      .then(r => (r.ok ? r.json() : { slips: [] }))
-      .then(d => setSlips(d.slips || []))
-      .catch(() => setSlips([]));
-  }, [slipsOpen, user]); // eslint-disable-line
-
-  if (!slipsOpen) return null;
+      .then((r) => (r.ok ? r.json() : Promise.reject(r)))
+      .then((d) => setSlips(d.slips || []))
+      .catch(() => setProblem("We couldn't load your slips. Please close this and try again."));
+  }, [authedFetch]);
 
   const load = (legs) => {
     clearParlay();
-    (legs || []).forEach(l => addParlaySelection(l));
+    (legs || []).forEach((leg) => addParlaySelection(leg));
     closeSlips();
   };
-  const del = async (id) => {
-    try { await authedFetch(`/slips/${id}`, { method: 'DELETE' }); } catch { /* ignore */ }
-    setSlips(s => (s || []).filter(x => x.id !== id));
+  const remove = async (id) => {
+    const ok = await authedFetch(`/slips/${id}`, { method: 'DELETE' }).then((r) => r.ok, () => false);
+    if (ok) setSlips((all) => all.filter((s) => s.id !== id));
+    setProblem(ok ? null : "We couldn't delete that slip. Please try again.");
   };
 
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-        onClick={closeSlips}
-        style={{ position: 'fixed', inset: 0, zIndex: 300, background: 'rgba(8,8,10,0.8)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
-      >
-        <motion.div
-          initial={{ y: 24, opacity: 0 }} animate={{ y: 0, opacity: 1 }}
-          transition={{ type: 'spring', damping: 24, stiffness: 260 }}
-          onClick={e => e.stopPropagation()}
-          style={{ width: '100%', maxWidth: 440, maxHeight: '80vh', overflowY: 'auto', background: 'linear-gradient(160deg,#14161B,#0B0B0D)', border: '1px solid var(--border-subtle)', borderRadius: 22, padding: '22px 22px 18px' }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-            <h2 style={{ fontSize: 18, fontWeight: 800 }}>Your saved slips</h2>
-            <button onClick={closeSlips} aria-label="Close" style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}><X size={18} /></button>
-          </div>
-
-          {slips === null && <div style={{ color: 'var(--text-tertiary)', fontSize: 13, padding: '24px 0', textAlign: 'center' }}>Loading…</div>}
-          {slips && slips.length === 0 && (
-            <div style={{ color: 'var(--text-tertiary)', fontSize: 13, padding: '30px 0', textAlign: 'center' }}>No saved slips yet. Build one, then tap “Save”.</div>
-          )}
-          {slips && slips.map(s => (
-            <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 12, borderRadius: 14, background: 'var(--bg-raised)', border: '1px solid var(--border-subtle)', marginBottom: 8 }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.label || 'My slip'}</div>
-                <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 2 }}>
-                  {(s.legs || []).length} legs{s.combinedOdds ? ` · ${Number(s.combinedOdds).toFixed(2)}×` : ''}{s.evPct != null ? ` · ${s.evPct > 0 ? '+' : ''}${Math.round(s.evPct)}% edge` : ''}
-                </div>
-              </div>
-              <button onClick={() => load(s.legs)} style={{ padding: '7px 12px', borderRadius: 10, border: 'none', cursor: 'pointer', background: 'var(--accent)', color: '#fff', fontSize: 12, fontWeight: 700 }}>Load</button>
-              <button onClick={() => del(s.id)} aria-label="Delete" style={{ padding: 7, borderRadius: 10, border: '1px solid var(--border-subtle)', cursor: 'pointer', background: 'transparent', color: 'var(--text-muted)' }}><Trash2 size={14} /></button>
-            </div>
-          ))}
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+    <Dialog title="Your saved slips" onClose={closeSlips}>
+      {problem && <p role="alert" style={note}>{problem}</p>}
+      {!slips && !problem && <p style={note}>Loading your slips</p>}
+      {slips?.length === 0 && <p style={note}>Nothing saved yet. Build a slip, then choose "Save to my slips".</p>}
+      <ul style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+        {(slips || []).map((s) => {
+          const legs = s.legs || [];
+          return (
+            <li key={s.id} className="card-raised" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 8px 10px 13px' }}>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: 'block', fontSize: 13.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.label || legs.map((l) => l.outcome).join(', ') || 'Slip'}</span>
+                <span style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                  {legs.length} {legs.length === 1 ? 'pick' : 'picks'}{s.combinedOdds ? `, odds ${Number(s.combinedOdds).toFixed(2)}` : ''}
+                </span>
+              </span>
+              <button type="button" className="btn btn-ghost" onClick={() => load(legs)}>Load</button>
+              <button type="button" className="icon-btn" onClick={() => remove(s.id)} aria-label={`Delete ${s.label || 'this slip'}`}><Trash2 size={15} /></button>
+            </li>
+          );
+        })}
+      </ul>
+    </Dialog>
   );
 }

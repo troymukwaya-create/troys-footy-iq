@@ -1,121 +1,37 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Clock } from 'lucide-react';
 import { FixtureCard } from './FixtureCard.jsx';
+import { fixtureView, byDay } from './fixture/oddData.js';
 
-// Freshness-first fixture list. The old left panel sorted ascending by date, so
-// finished games piled on top and you scrolled down to find what's live/next.
-// Now: LIVE → UP NEXT (grouped by day) → RESULTS (collapsed at the bottom).
-// Shared by the Matches panel and the team page so both behave the same.
+const heading = { fontSize: 13, fontWeight: 700, color: 'var(--text-secondary)', padding: '4px 6px', margin: '0 0 8px' };
 
-const isLive = (f) => f.status === 'IN_PLAY' || f.status === 'PAUSED';
-const isFinished = (f) => f.status === 'FINISHED';
+const PAGE = 24; // weeks of matches at once would slow down phones
 
-function dateLabel(dateStr) {
-  const d = new Date(dateStr);
-  const now = new Date();
-  const diff = Math.round((new Date(d.toDateString()) - new Date(now.toDateString())) / 86400000);
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Tomorrow';
-  if (diff === -1) return 'Yesterday';
-  return d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
-}
-
-function SectionLabel({ children, accent, live }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 8px', marginBottom: 8 }}>
-      {live && <span className="animate-pulse" style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--success)' }} />}
-      <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.03em', color: accent || 'var(--text-tertiary)' }}>{children}</span>
-    </div>
-  );
-}
-
-export function FixtureList({ fixtures = [], selectedId, onSelect, onPrefetch, emptyLabel = 'No fixtures' }) {
-  const [showResults, setShowResults] = useState(false);
-
-  const { live, upcomingByDate, finished } = useMemo(() => {
-    const live = [], upcoming = [], finished = [];
-    for (const f of fixtures) {
-      if (isLive(f)) live.push(f);
-      else if (isFinished(f)) finished.push(f);
-      else upcoming.push(f);
-    }
-    live.sort((a, b) => new Date(a.date) - new Date(b.date));
-    upcoming.sort((a, b) => new Date(a.date) - new Date(b.date));
-    finished.sort((a, b) => new Date(b.date) - new Date(a.date)); // most recent first
-
-    const byDate = {};
-    for (const f of upcoming) {
-      const key = f.date ? new Date(f.date).toDateString() : 'Scheduled';
-      (byDate[key] ||= []).push(f);
-    }
-    const upcomingByDate = Object.entries(byDate).sort(([a], [b]) => new Date(a) - new Date(b));
-    return { live, upcomingByDate, finished };
+/** Live matches first, then what is next by day, then the results, folded. */
+export function FixtureList({ fixtures = [], selectedId, onSelect, onPrefetch, emptyLabel = 'No matches' }) {
+  const [shown, setShown] = useState(PAGE);
+  const { live, upcoming, settled } = useMemo(() => {
+    const sorted = [...fixtures].sort((a, b) => new Date(a.date) - new Date(b.date));
+    const of = (state) => sorted.filter((f) => fixtureView(f).state === state);
+    return { live: of('live'), upcoming: of('upcoming'), settled: of('settled').reverse() };
   }, [fixtures]);
 
   const card = (f) => (
-    <FixtureCard
-      key={f.id}
-      fixture={f}
-      isSelected={selectedId === f.id}
-      onClick={() => onSelect?.(f)}
-      onMouseEnter={onPrefetch ? () => onPrefetch(f.id) : undefined}
-    />
+    <FixtureCard key={f.id} fixture={f} isSelected={selectedId === f.id} onClick={() => onSelect?.(f)} onMouseEnter={onPrefetch ? () => onPrefetch(f.id) : undefined} />
   );
 
-  const nothing = !live.length && !upcomingByDate.length && !finished.length;
-  if (nothing) {
-    return (
-      <div style={{ padding: '40px 0', textAlign: 'center', color: 'var(--text-tertiary)' }}>
-        <div style={{ fontSize: 12, fontWeight: 600 }}>{emptyLabel}</div>
-      </div>
-    );
-  }
+  if (!fixtures.length) return <p style={{ padding: '32px 12px', textAlign: 'center', fontSize: 13, color: 'var(--text-secondary)' }}>{emptyLabel}</p>;
 
   return (
     <div>
-      {live.length > 0 && (
-        <div className="animate-fade-in" style={{ marginBottom: 16 }}>
-          <SectionLabel live accent="var(--success)">Live now · {live.length}</SectionLabel>
-          {live.map(card)}
-        </div>
-      )}
-
-      {upcomingByDate.length > 0 && upcomingByDate.map(([dateStr, dayFixtures], idx) => (
-        <div key={dateStr} className="animate-fade-in" style={{ marginBottom: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 8px', marginBottom: 8 }}>
-            {idx === 0 && <Clock size={12} style={{ color: 'var(--text-tertiary)' }} />}
-            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.03em', color: dateLabel(dateStr) === 'Today' ? 'var(--accent)' : 'var(--text-tertiary)' }}>
-              {idx === 0 ? 'Up next · ' : ''}{dateLabel(dateStr)}
-            </span>
-            <span style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 'auto' }}>{dayFixtures.length}</span>
-          </div>
-          {dayFixtures.map(card)}
-        </div>
-      ))}
-
-      {finished.length > 0 && (
-        <div style={{ marginTop: 4, marginBottom: 8 }}>
-          <button
-            onClick={() => setShowResults(v => !v)}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left',
-              padding: '9px 10px', background: 'var(--bg-raised)', border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)', cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 12, fontWeight: 600,
-            }}
-          >
-            {showResults ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-            Results &amp; settled calls
-            <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-muted)' }}>{finished.length}</span>
-          </button>
-          {showResults && (
-            <div className="animate-fade-in" style={{ marginTop: 8 }}>
-              {finished.map(card)}
-            </div>
-          )}
-        </div>
+      {live.length > 0 && <section style={{ marginBottom: 18 }}><h2 style={heading}>Live now</h2>{live.map(card)}</section>}
+      {byDay(upcoming.slice(0, shown)).map(([day, matches]) => <section key={day} style={{ marginBottom: 18 }}><h2 style={heading}>{day}</h2>{matches.map(card)}</section>)}
+      {upcoming.length > shown && <button type="button" className="btn btn-ghost" style={{ width: '100%', marginBottom: 18 }} onClick={() => setShown(shown + PAGE)}>Show more matches</button>}
+      {settled.length > 0 && (
+        <details open={!live.length && !upcoming.length}>
+          <summary style={{ ...heading, cursor: 'pointer' }}>Results ({settled.length})</summary>
+          {settled.map(card)}
+        </details>
       )}
     </div>
   );
 }
-
-export default FixtureList;

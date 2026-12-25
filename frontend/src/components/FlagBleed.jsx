@@ -1,14 +1,14 @@
-// ─── FLAG BLEED (EXPERIMENT) ────────────────────────────────────────
-// Cinematic tile background: each team's REAL flag bleeds into the
-// other across the card — like ink dispersing in water — instead of
-// flat colour gradients. FotMob-adjacent, but darker and moodier to
+// ─── FLAG AND BADGE BLEED ───────────────────────────────────────────
+// Cinematic tile background: each team's REAL flag or club badge bleeds
+// into the other across the card — like ink dispersing in water — instead
+// of flat colour gradients. FotMob-adjacent, but darker and moodier to
 // stay on-brand with the terminal aesthetic.
 //
-// Technique: two absolutely-positioned flag layers, each mask-faded
+// Technique: two absolutely-positioned layers, each mask-faded
 // through the centre so they cross-dissolve where they meet; a slight
 // blur + desaturation makes them read as atmosphere, not image; a dark
-// veil on top guarantees text contrast. Falls back to nothing (caller
-// keeps its colour gradient) when either flag is unknown.
+// veil on top guarantees text contrast. Renders nothing when a team has
+// neither a badge nor a known flag.
 //
 // Render inside a container with position:relative + overflow:hidden +
 // isolation:isolate. The layer uses zIndex:-1, which (inside an isolated
@@ -17,19 +17,16 @@
 
 import { flagUrl } from '../constants/nationFlags.js';
 
-export function hasFlags(homeName, awayName) {
-  return !!(flagUrl(homeName) && flagUrl(awayName));
-}
-
 /**
  * @param {string} home / away - team names
+ * @param {string} homeCrest / awayCrest - badge URLs, used instead of the flags
  * @param {number} opacity - overall strength: ~0.55 bold (insight cards),
  *                           ~0.30 subtle (sidebar fixture rows)
  */
-export default function FlagBleed({ home, away, opacity = 0.55 }) {
-  const homeFlag = flagUrl(home);
-  const awayFlag = flagUrl(away);
-  if (!homeFlag || !awayFlag) return null;
+export default function FlagBleed({ home, away, homeCrest, awayCrest, opacity = 0.55 }) {
+  const homeImg = homeCrest || flagUrl(home);
+  const awayImg = awayCrest || flagUrl(away);
+  if (!homeImg || !awayImg) return null;
 
   const layer = {
     position: 'absolute',
@@ -42,7 +39,8 @@ export default function FlagBleed({ home, away, opacity = 0.55 }) {
     // soft enough not to read as a sticker. Slight scale hides soft edges.
     // Brightness + saturation lifted so the flag reads vivid, not behind a
     // smoke film; blur eased to 3px so the colours stay clean.
-    filter: 'blur(3px) saturate(1.3) brightness(1.28) contrast(1.04)',
+    // Badges get more: their lettering would fight the text on top.
+    filter: `blur(${homeCrest ? 12 : 3}px) saturate(1.3) brightness(1.28) contrast(1.04)`,
     transform: 'scale(1.15)',
     pointerEvents: 'none',
   };
@@ -62,7 +60,7 @@ export default function FlagBleed({ home, away, opacity = 0.55 }) {
         style={{
           ...layer,
           left: '-4%',
-          backgroundImage: `url(${homeFlag})`,
+          backgroundImage: `url("${homeImg}")`,
           WebkitMaskImage: maskHome,
           maskImage: maskHome,
         }}
@@ -71,7 +69,7 @@ export default function FlagBleed({ home, away, opacity = 0.55 }) {
         style={{
           ...layer,
           right: '-4%',
-          backgroundImage: `url(${awayFlag})`,
+          backgroundImage: `url("${awayImg}")`,
           WebkitMaskImage: maskAway,
           maskImage: maskAway,
         }}

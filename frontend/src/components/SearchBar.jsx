@@ -3,9 +3,7 @@ import { Search, X, Loader2 } from 'lucide-react';
 import { useTeamSearch } from '../hooks/useQueries.js';
 import TeamMark from './TeamMark.jsx';
 
-// Global team / country search. Debounced (250ms), hits the full API-Football
-// team database, and on select hands the team id back to the app (→ team page).
-// The fix for "I couldn't find their country — there was no search bar."
+// Club search across the leagues we follow. Picking one opens its team page.
 export function SearchBar({ onSelectTeam }) {
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
@@ -19,7 +17,7 @@ export function SearchBar({ onSelectTeam }) {
   }, [input]);
 
   const { data: results = [], isFetching } = useTeamSearch(query);
-  const showPanel = open && query.length >= 3;
+  const showPanel = open && query.length >= 2;
 
   // Close on outside click / Escape.
   useEffect(() => {
@@ -44,13 +42,12 @@ export function SearchBar({ onSelectTeam }) {
           onChange={e => { setInput(e.target.value); setOpen(true); }}
           onFocus={() => setOpen(true)}
           onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }}
-          placeholder="Search any team or country…"
-          aria-label="Search teams and countries"
+          placeholder="Search a club"
+          aria-label="Search a club"
           style={{
             width: '100%', padding: '9px 30px 9px 32px', fontSize: 13,
             background: 'var(--bg-base)', color: 'var(--text-primary)',
-            border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)',
-            outline: 'none',
+            border: '1px solid var(--border-strong)', borderRadius: 'var(--radius-md)',
           }}
         />
         {input && (
@@ -73,12 +70,12 @@ export function SearchBar({ onSelectTeam }) {
         }}>
           {isFetching && !results.length && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 14px', fontSize: 12, color: 'var(--text-muted)' }}>
-              <Loader2 size={14} className="animate-spin" /> Searching…
+              <Loader2 size={14} className="animate-spin" /> Searching
             </div>
           )}
           {!isFetching && !results.length && (
             <div style={{ padding: '12px 14px', fontSize: 12, color: 'var(--text-muted)' }}>
-              No teams found for “{query}”.
+              No club called "{query}" in our leagues.
             </div>
           )}
           {results.map(team => (
@@ -97,7 +94,7 @@ export function SearchBar({ onSelectTeam }) {
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{team.name}</span>
                 <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>
-                  {team.national ? 'National team' : 'Club'}{team.country ? ` · ${team.country}` : ''}
+                  {team.country}
                 </span>
               </span>
             </button>

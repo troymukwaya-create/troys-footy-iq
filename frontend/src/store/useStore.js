@@ -83,7 +83,7 @@ export const useStore = create(
 
   // ─── PARLAY BUILDER ─────────────────────────────────────────────
   // Rules:
-  //   1. Maximum 3 selections total
+  //   1. Maximum 6 selections total
   //   2. Only 1 selection per match (matchId)
   //   3. Toggle behavior: clicking same outcome deselects it
   parlaySelections: [],
@@ -106,7 +106,7 @@ export const useStore = create(
     // Enforce: only 1 selection per match
     const filtered = state.parlaySelections.filter(s => s.matchId !== matchId);
 
-    // Enforce: max 3 selections
+    // Enforce: the maximum
     if (filtered.length >= MAX_PARLAY_SELECTIONS) {
       // Already at max and this is a new match — don't add
       return state;

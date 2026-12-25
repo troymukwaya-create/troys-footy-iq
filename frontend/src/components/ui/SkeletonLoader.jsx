@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-// After `delayMs` of continuous loading, explain the wait instead of leaving
-// the user staring at pulse bars — the backend cold-starts in ~15-30s and an
-// unexplained long skeleton reads as "broken".
+// After `delayMs` of loading, say why it takes long: the database sleeps when nobody visits.
 export function ColdStartNote({ delayMs = 6000 }) {
   const [show, setShow] = useState(false);
   useEffect(() => {
@@ -11,8 +9,8 @@ export function ColdStartNote({ delayMs = 6000 }) {
   }, [delayMs]);
   if (!show) return null;
   return (
-    <div className="animate-fade-in" style={{ textAlign: 'center', padding: '12px 0', fontSize: 12, color: 'var(--text-muted)' }}>
-      Warming up the engine — first load after a quiet spell takes a few extra seconds…
+    <div className="animate-fade-in" style={{ textAlign: 'center', padding: '12px 0', fontSize: 13, color: 'var(--text-secondary)' }}>
+      Still loading. The first visit after a quiet spell takes a few seconds longer.
     </div>
   );
 }

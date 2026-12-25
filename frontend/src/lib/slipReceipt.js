@@ -11,7 +11,6 @@ const PAPER = '#F5F0E6';
 const INK = '#17171B';
 const INK_MUTED = '#6E6A61';
 const ACCENT = '#C0392B';
-const GREEN = '#15803D';
 
 const W = 1080;            // canvas width
 const PAD_X = 84;          // paper side inset on canvas
@@ -67,12 +66,9 @@ export async function renderSlipReceipt(legs, totals, url) {
 
   const hasModel = totals?.modelImpliedPct != null;
   const legBlock = 118;
-  const headerH = 250;
-  const metaH = 78;
-  const totalsH = hasModel ? 220 : 170;
-  const qrSize = url ? 232 : 0;
-  const footerH = (url ? qrSize + 70 : 40) + 96;
-  const paperH = headerH + metaH + legs.length * legBlock + totalsH + footerH;
+  const qrSize = 232;
+  // The steps y takes below, plus a bottom margin.
+  const paperH = 304 + legs.length * legBlock + (hasModel ? 166 : 116) + (url ? qrSize + 28 : 0) + 70;
   const H = paperH + 120;
 
   const canvas = document.createElement('canvas');
@@ -98,14 +94,23 @@ export async function renderSlipReceipt(legs, totals, url) {
   const xL = pL + PX, xR = pR - PX;
   let y = pT + 100;
 
-  // ─── Header: wordmark + tagline ───
+  // ─── Header: orbit mark, wordmark, tagline ───
   ctx.textBaseline = 'alphabetic';
-  ctx.font = mono(600, 52);
-  const zeroW = ctx.measureText('0 ').width;
+  ctx.save();
+  ctx.translate(xL - 18, y - 60);
+  ctx.scale(0.84, 0.84);
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = INK;
+  ctx.stroke(new Path2D('M 57.25 22.95 A 28 28 0 1 0 77.05 42.75')); // same shape as OrbitMark.jsx
   ctx.fillStyle = ACCENT;
-  ctx.fillText('0', xL, y);
+  ctx.beginPath();
+  ctx.arc(69.8, 30.2, 9, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.restore();
+  ctx.font = mono(600, 52);
   ctx.fillStyle = INK;
-  ctx.fillText('ODDYESSA', xL + zeroW, y);
+  ctx.fillText('ODDYESSA', xL + 64, y);
   ctx.font = mono(500, 26);
   ctx.fillStyle = INK_MUTED;
   ctx.textAlign = 'right';
@@ -123,9 +128,9 @@ export async function renderSlipReceipt(legs, totals, url) {
   ctx.textAlign = 'right';
   ctx.fillStyle = INK;
   ctx.font = mono(600, 26);
-  ctx.fillText(`${legs.length}-LEG SLIP`, xR, y);
+  ctx.fillText(`${legs.length} ${legs.length === 1 ? 'PICK' : 'PICKS'}`, xR, y);
   ctx.textAlign = 'left';
-  y += metaH - 24;
+  y += 54;
 
   // ─── Legs ───
   for (let i = 0; i < legs.length; i++) {
@@ -164,22 +169,14 @@ export async function renderSlipReceipt(legs, totals, url) {
   ctx.textAlign = 'right';
   ctx.font = mono(600, 52);
   ctx.fillStyle = ACCENT;
-  ctx.fillText(`${totals?.combinedOdds ? totals.combinedOdds.toFixed(2) : '—'}×`, xR, y + 4);
+  ctx.fillText(`${totals.combinedOdds.toFixed(2)}`, xR, y + 4);
   ctx.textAlign = 'left';
   y += 64;
 
   if (hasModel) {
     ctx.font = mono(500, 26);
     ctx.fillStyle = INK_MUTED;
-    ctx.fillText(`MODEL ${totals.modelImpliedPct.toFixed(1)}% · MARKET ${totals.marketImpliedPct.toFixed(1)}%`, xL, y);
-    if (totals.expectedValuePct != null) {
-      const pos = totals.expectedValuePct > 0;
-      ctx.textAlign = 'right';
-      ctx.fillStyle = pos ? GREEN : INK_MUTED;
-      ctx.font = mono(600, 26);
-      ctx.fillText(`${pos ? '+' : ''}${totals.expectedValuePct.toFixed(0)}% EDGE`, xR, y);
-      ctx.textAlign = 'left';
-    }
+    ctx.fillText(`ALL LAND: US ${totals.modelImpliedPct.toFixed(1)}% · THE ODDS ${totals.marketImpliedPct.toFixed(1)}%`, xL, y);
     y += 50;
   }
 
@@ -211,7 +208,7 @@ export async function renderSlipReceipt(legs, totals, url) {
 
   ctx.font = mono(500, 21);
   ctx.fillStyle = INK_MUTED;
-  ctx.fillText('DATA, NOT BETTING ADVICE · 18+ · WE PUBLISH OUR ERROR RATE', xL, y);
+  ctx.fillText('INFORMATION, NOT BETTING ADVICE · 18+', xL, y);
 
   const dataUrl = canvas.toDataURL('image/png');
   const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));

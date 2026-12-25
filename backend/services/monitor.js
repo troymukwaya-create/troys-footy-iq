@@ -49,17 +49,16 @@ const apiHealth = {
 
 /**
  * Record an API call outcome for health monitoring.
+ * Never throws. Resolves once the row is stored: on Vercel, wait for it before
+ * answering, or the write is frozen with the function and times out later.
  */
-export function recordApiCall(source, success, responseTimeMs, endpoint = null) {
+export async function recordApiCall(source, success, responseTimeMs, endpoint = null) {
   // Persist to api_usage_log for the CEO dashboard quota gauges.
-  // Fire-and-forget — never blocks or throws into the caller.
-  if (isDbAvailable()) {
-    safeQuery(
-      `INSERT INTO api_usage_log (source, endpoint, success, response_time_ms)
-       VALUES ($1, $2, $3, $4)`,
-      [source, endpoint, !!success, Math.round(responseTimeMs) || null]
-    ).catch(() => {});
-  }
+  await safeQuery(
+    `INSERT INTO api_usage_log (source, endpoint, success, response_time_ms)
+     VALUES ($1, $2, $3, $4)`,
+    [source, endpoint, !!success, Math.round(responseTimeMs) || null]
+  );
 
   const tracker = apiHealth[source];
   if (!tracker) return;
@@ -72,10 +71,10 @@ export function recordApiCall(source, success, responseTimeMs, endpoint = null) 
   // Alert on slow responses (per-source thresholds, 6h dedup)
   const t = API_TIME_THRESHOLDS[source] || API_TIME_THRESHOLDS.default;
   if (responseTimeMs > t.critical) {
-    createAlert('API_SLOW', 'CRITICAL', `${source} response time: ${responseTimeMs}ms`,
+    await createAlert('API_SLOW', 'CRITICAL', `${source} response time: ${responseTimeMs}ms`,
       { source, responseTimeMs }, 'monitor', API_SLOW_DEDUP_HOURS);
   } else if (responseTimeMs > t.warning) {
-    createAlert('API_SLOW', 'WARNING', `${source} response time: ${responseTimeMs}ms`,
+    await createAlert('API_SLOW', 'WARNING', `${source} response time: ${responseTimeMs}ms`,
       { source, responseTimeMs }, 'monitor', API_SLOW_DEDUP_HOURS);
   }
 
@@ -83,7 +82,7 @@ export function recordApiCall(source, success, responseTimeMs, endpoint = null) 
   // deploy-restart blip (a handful of failed calls during instance
   // switchover) can't fire a CRITICAL — that's what flagged 2026-06-10.
   if (tracker.calls >= 20 && (tracker.failures / tracker.calls) > 0.30) {
-    createAlert('API_FAILURE_RATE', 'CRITICAL',
+    await createAlert('API_FAILURE_RATE', 'CRITICAL',
       `${source} failure rate: ${((tracker.failures / tracker.calls) * 100).toFixed(0)}% (${tracker.failures}/${tracker.calls})`,
       { source, failures: tracker.failures, total: tracker.calls }
     );

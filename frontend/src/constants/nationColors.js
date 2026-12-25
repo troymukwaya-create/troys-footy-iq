@@ -1,8 +1,8 @@
-// ─── NATIONAL FLAG COLORS ───────────────────────────────────────────
-// Primary flag colour per nation — used to paint each side of a fixture
-// tile with the two countries' colours, fading into each other.
+// ─── TEAM COLOURS ───────────────────────────────────────────────────
+// Flag colour per nation, and the colours of the two sides of a match
+// (club colours live in clubColors.js).
 
-import { TEAM_COLORS } from './teamColors.js';
+import { CLUB_COLORS } from './clubColors.js';
 
 export const NATION_COLORS = {
   Mexico: '#006847', 'South Africa': '#FFB81C', Brazil: '#FFDF00', Argentina: '#75AADB',
@@ -25,36 +25,6 @@ export const NATION_COLORS = {
   'Türkiye': '#E30A17', 'Cape Verde Islands': '#003893', 'Congo DR': '#007FFF',
 };
 
-// Unknown teams get a NEUTRAL slate — never a random palette colour.
-// (Hash-picked colours rendered probability bars purple/pink for any
-// unmapped team, which read as a glitch, not a design choice.)
-function hashColor() {
-  return '#64748B';
-}
-
-// A colour for any team — nation flag first, then club primary, then a stable hash.
-export function getMatchColor(name) {
-  if (!name) return '#888888';
-  if (NATION_COLORS[name]) return NATION_COLORS[name];
-  if (TEAM_COLORS[name]?.primary) return TEAM_COLORS[name].primary;
-  return hashColor(name);
-}
-
-// Layered gradient: home colour fades in from the left, away colour from the
-// right, meeting in the middle — over an optional base background. Vivid edges,
-// clear centre so team names + score stay readable.
-export function flagGradient(homeName, awayName, base = null, alpha = '40') {
-  const h = getMatchColor(homeName), a = getMatchColor(awayName);
-  const flags = `linear-gradient(100deg, ${h}${alpha} 0%, ${h}1A 30%, transparent 48%, transparent 52%, ${a}1A 70%, ${a}${alpha} 100%)`;
-  return base ? `${flags}, ${base}` : flags;
-}
-
-// ─── TEAM PALETTE + BADGE CONTRAST ──────────────────────────────────
-// A club crest dropped on its own team-colour seam can vanish (Liverpool's red
-// crest on the red half). So: frame every crest on a CONTRASTING plate, and if
-// the two teams' seam colours are too close (two reds, two navies), push one
-// side to its alternate so the halves stay distinguishable.
-
 function _rgb(hex) {
   let s = String(hex || '').replace('#', '');
   if (s.length === 3) s = s.replace(/./g, (c) => c + c);
@@ -63,6 +33,23 @@ function _rgb(hex) {
 }
 function _isLight(hex) { const [r, g, b] = _rgb(hex); return (r * 299 + g * 587 + b * 114) > 140000; }
 
+// WCAG contrast of a colour against the match card background (#14161B)
+function onCard(rgb) {
+  const lum = (c) => c.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  return (lum(rgb) + 0.05) / (lum([20, 22, 27]) + 0.05);
+}
+
+// The same colour, raised until it shows as a thin bar on the dark card
+// (Tottenham navy becomes royal blue, not invisible).
+function barColor(hex) {
+  let c = _rgb(hex);
+  for (let i = 0; i < 60 && onCard(c) < 3; i++) {
+    c = Math.max(...c) < 245 ? c.map((v) => Math.min(255, v * 1.06)) : c.map((v) => v + (255 - v) * 0.06);
+  }
+  return '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+}
+
 // redmean perceptual-ish distance between two hex colours (0 = identical)
 export function colorDist(a, b) {
   const [r1, g1, b1] = _rgb(a), [r2, g2, b2] = _rgb(b);
@@ -70,29 +57,27 @@ export function colorDist(a, b) {
   return Math.sqrt((2 + rm / 256) * (r1 - r2) ** 2 + 4 * (g1 - g2) ** 2 + (2 + (255 - rm) / 256) * (b1 - b2) ** 2);
 }
 
-// Full palette for any team — nation (flag colour + neutral alt) or club
-// (its real primary/secondary/text), with a sane fallback for the unknown.
-export function getTeamColors(name) {
-  if (NATION_COLORS[name]) { const p = NATION_COLORS[name]; return { primary: p, secondary: '#F7F4EE', text: _isLight(p) ? '#0B0B0D' : '#fff' }; }
-  const t = TEAM_COLORS[name];
-  if (t?.primary) return { primary: t.primary, secondary: t.secondary || '#F7F4EE', text: t.text || (_isLight(t.primary) ? '#0B0B0D' : '#fff') };
-  return { primary: '#64748B', secondary: '#F7F4EE', text: '#fff' };
+// [first, second] colour of a team: club, then nation, then neutral slate.
+function teamColors(name) {
+  return CLUB_COLORS[name] || [NATION_COLORS[name] || '#64748B', '#F7F4EE'];
 }
 
-// A plate colour that contrasts with a seam, so a crest never blends in:
-// dark seam → warm cream (Bone), light seam → near-black chrome.
-export function crestPlate(seam) { return _isLight(seam) ? '#0B0B0D' : '#F7F4EE'; }
+// If the two sides look alike, the away team switches to its second colour, as
+// it would on the pitch. If that still clashes, the home team switches.
+const CLASH = 130;
+function apart([h1, h2], [a1, a2]) {
+  const pairs = [[h1, a1], [h1, a2], [h2, a1], [h2, a2]];
+  return pairs.find(([h, a]) => colorDist(h, a) >= CLASH) || pairs[1];
+}
 
-// Seam colours for a fixture's two club halves, de-clashed when too similar.
-const SEAM_CLASH = 78;
+// Colours for the two sides of a match: `seam` fills a half of the tile, `plate`
+// picks the halo that keeps the badge visible on it, `bar` is for thin bars and
+// text on the dark card (black kits use their second colour there).
 export function matchSeam(homeName, awayName) {
-  const H = getTeamColors(homeName), A = getTeamColors(awayName);
-  let home = H.primary, away = A.primary;
-  if (colorDist(home, away) < SEAM_CLASH) {
-    const gainAway = colorDist(home, A.secondary) - colorDist(home, away);
-    const gainHome = colorDist(away, H.secondary) - colorDist(home, away);
-    if (gainAway >= gainHome && gainAway > 0) away = A.secondary;
-    else if (gainHome > 0) home = H.secondary;
-  }
-  return { home: { seam: home, plate: crestPlate(home) }, away: { seam: away, plate: crestPlate(away) } };
+  const H = teamColors(homeName), A = teamColors(awayName);
+  const bars = ([first, second]) => (Math.max(..._rgb(first)) < 48 ? [second, first] : [first, second]).map(barColor);
+  const [home, away] = apart(H, A);
+  const [homeBar, awayBar] = apart(bars(H), bars(A));
+  const side = (seam, bar) => ({ seam, bar, plate: _isLight(seam) ? '#0B0B0D' : '#F7F4EE' });
+  return { home: side(home, homeBar), away: side(away, awayBar) };
 }

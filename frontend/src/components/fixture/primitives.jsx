@@ -5,16 +5,17 @@
 // skewed scoreboard plate rides the fold — score when known, VS otherwise.
 // One motif, reused at every size.
 //
-// Wired to the app's real utilities (flagUrl / getMatchColor / OrbitMark /
-// FlagBleed) instead of the design harness's window globals.
+// Wired to the app's real utilities (flagUrl / OrbitMark / FlagBleed)
+// instead of the design harness's window globals.
 
 import React from 'react';
 import { flagUrl } from '../../constants/nationFlags.js';
-import { getMatchColor, matchSeam } from '../../constants/nationColors.js';
+import { matchSeam } from '../../constants/nationColors.js';
 import OrbitMark from '../OrbitMark.jsx';
 import { KickoffIcon, PitchIcon, EdgeIcon } from '../BrandIcons.jsx';
 import FlagBleed from '../FlagBleed.jsx';
-import { teamCode, isLight, pickOutcome, resultOutcome, verdict } from './oddData.js';
+import SoftBadge, { CREST_SHARE } from '../SoftBadge.jsx';
+import { pickOutcome, resultOutcome, teamCode, verdict } from './oddData.js';
 
 // Brand mark registry (replaces window.Oddyessa.* lookups).
 const MARKS = { OrbitMark, KickoffIcon, PitchIcon, EdgeIcon };
@@ -24,7 +25,7 @@ const MARKS = { OrbitMark, KickoffIcon, PitchIcon, EdgeIcon };
 export const T = {
   bg: '#1B1E25', surface: '#0B0B0D', raised: '#14161B', raised2: '#181B22', hover: '#1E2128',
   accent: '#C0392B', accentDeep: '#8C2820', accentSoft: 'rgba(192,57,43,0.16)', accentLine: 'rgba(192,57,43,0.34)',
-  t1: 'rgba(255,255,255,0.92)', t2: 'rgba(255,255,255,0.60)', t3: 'rgba(255,255,255,0.38)', t4: 'rgba(255,255,255,0.20)',
+  t1: 'rgba(255,255,255,0.92)', t2: 'rgba(255,255,255,0.70)', t3: 'rgba(255,255,255,0.58)', t4: 'rgba(255,255,255,0.48)',
   b1: 'rgba(255,255,255,0.06)', b2: 'rgba(255,255,255,0.10)', b3: 'rgba(255,255,255,0.16)',
   success: '#22C55E', warning: '#EAB308', danger: '#EF4444',
   mono: "'IBM Plex Mono','JetBrains Mono',ui-monospace,monospace",
@@ -48,27 +49,17 @@ export function codeType(size) {
   return { fontFamily: T.sans, fontWeight: 700, fontStretch: '112%', letterSpacing: '-0.01em', fontSize: size, lineHeight: 1, margin: 0 };
 }
 
-// ── Crisp flag (rectangular), with a coloured-code fallback for clubs ──────
-export function Flag({ name, w, h, radius, ring, style }) {
-  const url = flagUrl(name, w >= 120 ? 640 : 320);
-  const r = radius == null ? 3 : radius;
-  const base = {
-    width: w, height: h, borderRadius: r, objectFit: 'cover', display: 'block', flexShrink: 0,
-    boxShadow: '0 2px 10px rgba(0,0,0,0.45)',
-    outline: ring === false ? 'none' : '1px solid rgba(255,255,255,0.16)', outlineOffset: -1,
-    background: '#222',
-  };
-  if (!url) {
-    return React.createElement('div', { style: { ...base, ...style, display: 'flex', alignItems: 'center', justifyContent: 'center', background: getMatchColor(name) } },
-      React.createElement('span', { style: { ...num(Math.max(9, (h || 24) * 0.32), 700), color: isLight(getMatchColor(name)) ? '#111' : '#fff' } }, teamCode(name)));
-  }
-  return React.createElement('img', { src: url, alt: name + ' flag', loading: 'lazy', style: { ...base, ...style } });
+// ── Crisp flag (rectangular), national sides only ──────────────────────────
+function Flag({ name, w, h }) {
+  return <img src={flagUrl(name, 320)} alt="" loading="lazy" style={{
+    width: w, height: h, borderRadius: 2, objectFit: 'cover', display: 'block', flexShrink: 0, background: '#222',
+    boxShadow: '0 2px 10px rgba(0,0,0,0.45)', outline: '1px solid rgba(255,255,255,0.16)', outlineOffset: -1,
+  }} />;
 }
 
-// optional blurred two-nation bleed behind a card (reuses the app's FlagBleed)
-export function FlagBleedBg({ home, away, on, opacity }) {
-  if (!on) return null;
-  return React.createElement(FlagBleed, { home, away, opacity: opacity == null ? 0.34 : opacity });
+// blurred badges (or flags) of both teams behind a card
+export function FlagBleedBg({ v, opacity }) {
+  return <FlagBleed home={v.home} away={v.away} homeCrest={v.homeCrest} awayCrest={v.awayCrest} opacity={opacity} />;
 }
 
 // ── colour assignment for prob segments ──────────────────────────────────
@@ -84,12 +75,13 @@ export function segColors(prob, opt) {
 }
 
 // ── Probability viz (4 swappable modes) ──────────────────────────────────
-export function ProbViz({ prob, mode, colorMode, homeColor, awayColor, density, score, state, accent }) {
+export function ProbViz({ prob, mode, colorMode, homeColor, awayColor, density, score, state, accent, names }) {
   const ACC = accent || T.accent;
   const cols = segColors(prob, { colorMode, homeColor, awayColor, accent: ACC });
   const pick = pickOutcome(prob);
   const actual = (state === 'settled' && score) ? resultOutcome(score) : null;
-  const sides = [['home', 'H', 'HOME'], ['draw', 'D', 'DRAW'], ['away', 'A', 'AWAY']];
+  const [homeName, awayName] = names || ['Home', 'Away'];
+  const sides = [['home', homeName, 'HOME'], ['draw', 'Draw', 'DRAW'], ['away', awayName, 'AWAY']];
   const full = density >= 3;
 
   if (mode === 'numbers') {
@@ -159,10 +151,11 @@ export function ProbViz({ prob, mode, colorMode, homeColor, awayColor, density, 
     React.createElement('div', { style: { display: 'flex', gap } },
       sides.map(([k, sh, lg]) => {
         const isPick = k === pick;
-        const c = colorMode === 'nation' ? (k === 'draw' ? T.t2 : cols[k]) : (isPick ? (colorMode === 'brand' ? ACC : '#e6e9ee') : T.t2);
-        return React.createElement('div', { key: k, style: { flexBasis: prob[k] + '%', flexGrow: prob[k], display: 'flex', alignItems: 'baseline', gap: 5, minWidth: 0 } },
-          React.createElement('span', { style: { ...num(full ? 14 : 12, 600), color: c } }, Math.round(prob[k])),
-          React.createElement('span', { style: { ...label(8), color: T.t3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, sh));
+        // team colour stays in the bar; the number itself must be readable
+        const c = isPick ? (colorMode === 'brand' ? ACC : T.t1) : T.t2;
+        return React.createElement('div', { key: k, style: { flexBasis: prob[k] + '%', flexGrow: prob[k], display: 'flex', alignItems: 'baseline', gap: 5, minWidth: 'max-content' } },
+          React.createElement('span', { style: { ...num(full ? 14 : 12, isPick ? 700 : 500), color: c } }, Math.round(prob[k]) + '%'),
+          React.createElement('span', { style: { fontSize: 11, color: T.t2, overflow: 'hidden', whiteSpace: 'nowrap' } }, sh));
       })));
 }
 
@@ -197,12 +190,12 @@ export function StatusTag({ v, big }) {
   if (v.state === 'live') {
     return React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
       React.createElement('span', { className: 'odd-pulse', style: { width: 7, height: 7, borderRadius: '50%', background: T.accent, boxShadow: '0 0 0 0 ' + T.accent } }),
-      React.createElement('span', { style: { ...num(big ? 14 : 11, 600), color: T.accent } }, v.minute != null ? v.minute + "'" : 'LIVE'));
+      React.createElement('span', { style: { ...num(big ? 14 : 11, 600), color: '#fff' } }, v.minute != null ? v.minute + "'" : 'Live'));
   }
   if (v.state === 'settled') {
-    return React.createElement('span', { style: { ...label(big ? 10 : 9), color: T.t3 } }, 'Full time');
+    return React.createElement('span', { style: { ...label(big ? 10 : 9), color: T.t3 } }, v.tag || 'Full time');
   }
-  return React.createElement('span', { style: { ...num(big ? 14 : 12, 500), color: T.t2 } }, v.kickoff);
+  return React.createElement('span', { style: { ...num(big ? 14 : 12, 500), color: T.t1, whiteSpace: 'nowrap' } }, v.tag || v.kickoff);
 }
 
 function dsMark(name, size, color) {
@@ -214,10 +207,8 @@ function dsMark(name, size, color) {
 // ── The skewed scoreboard plate that rides the seam fold ──────────────────
 export function ScorePlate({ v, t, size }) {
   const sz = size || 25;
-  const homeC = getMatchColor(v.home), awayC = getMatchColor(v.away);
   const ACC = (t && t.accent) || T.accent;
-  const mono = t && t.colorMode === 'mono';
-  const sH = mono ? 'rgba(255,255,255,0.45)' : homeC, sA = mono ? 'rgba(255,255,255,0.45)' : awayC;
+  const sH = v.pal.home.bar, sA = v.pal.away.bar;
   const fin = v.state === 'settled';
   const hw = v.score && v.score.home > v.score.away, aw = v.score && v.score.away > v.score.home;
   const rad = Math.max(5, sz * 0.28), bar = Math.max(2, sz * 0.12);
@@ -245,87 +236,89 @@ export function ScorePlate({ v, t, size }) {
 
 // ── Club crest — the badge itself, made 3D (no plate/disc behind it) ──────
 // The crest is the object: a contrast HALO hugs its real silhouette so a red
-// crest never melts into a red seam, a faint top rim-light gives the raised
-// emboss, and a directional cast shadow lifts it off the surface.
-function CrestBadge({ src, plate, size, left }) {
+// crest never melts into a red seam, and a cast shadow lifts it off the surface.
+function CrestBadge({ src, plate, size, left, top }) {
   // plate '#F7F4EE' (cream) ⇒ seam is dark ⇒ light halo; else seam is light ⇒ dark halo.
   const onDark = plate === '#F7F4EE';
   const halo = onDark
-    // light halo + warm top rim, cast shadow below
-    ? 'drop-shadow(0 0 1.1px rgba(255,255,255,0.98)) drop-shadow(0 0 1.1px rgba(255,255,255,0.98)) drop-shadow(0 0 3px rgba(255,255,255,0.45)) drop-shadow(0 -1px 0.5px rgba(255,255,255,0.7)) drop-shadow(0 3px 4px rgba(0,0,0,0.6)) drop-shadow(0 1px 1.5px rgba(0,0,0,0.5))'
-    // dark halo + faint top rim, cast shadow below
-    : 'drop-shadow(0 0 1.1px rgba(0,0,0,0.85)) drop-shadow(0 0 1.1px rgba(0,0,0,0.85)) drop-shadow(0 0 3px rgba(0,0,0,0.4)) drop-shadow(0 -1px 0.5px rgba(255,255,255,0.45)) drop-shadow(0 3px 4px rgba(0,0,0,0.5)) drop-shadow(0 1px 1.5px rgba(0,0,0,0.4))';
+    // Two shadows only: each one is another blur the phone redraws while scrolling.
+    ? 'drop-shadow(0 0 1.5px rgba(255,255,255,0.95)) drop-shadow(0 3px 4px rgba(0,0,0,0.6))'
+    : 'drop-shadow(0 0 1.5px rgba(0,0,0,0.85)) drop-shadow(0 3px 4px rgba(0,0,0,0.5))';
   const d = Math.round(size * 1.04);
   return (
     <img src={src} alt="" loading="lazy"
-      style={{ position: 'absolute', left, top: '42%', transform: 'translate(-50%,-50%)', width: d, height: d, objectFit: 'contain', filter: halo, zIndex: 2 }}
+      style={{ position: 'absolute', left, top, transform: 'translate(-50%,-50%)', width: d, height: d, objectFit: 'contain', filter: halo, zIndex: 2 }}
       onError={(e) => { e.currentTarget.style.display = 'none'; }} />
   );
 }
 
-// ── The shared "matchup" hero: two flags clipped on a diagonal seam ───────
-export function VersusHero({ v, t, h, w, radius, disc, seam, meta, icon, codes, codeSize, discTop }) {
+// ── One half of the hero: the flag, or the club's colour with its own badge
+// blurred large behind the crisp one ───────────────────────────────────────
+function Half({ flag, crest, color, clip, left }) {
+  if (flag) return <img src={flag} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', clipPath: clip }} />;
+  return (
+    <div style={{ position: 'absolute', inset: 0, clipPath: clip, background: color }}>
+      {crest && <SoftBadge src={crest}
+        style={{ position: 'absolute', left, top: '50%', width: `${64 / CREST_SHARE}%`, height: `${230 / CREST_SHARE}%`, objectFit: 'contain', transform: 'translate(-50%,-50%)', opacity: 0.85 }} />}
+    </div>
+  );
+}
+
+// ── The shared "matchup" hero: two halves clipped on a diagonal seam ──────
+export function VersusHero({ v: view, t, h, w, radius, disc, seam, meta, icon, codes, codeSize, discTop }) {
+  // AIPickCard only knows the two names
+  const v = view.pal ? view : { ...view, pal: matchSeam(view.home, view.away), homeCode: teamCode(view.home), awayCode: teamCode(view.away) };
   const W = w == null ? '100%' : w, H = h || 158, R = radius || 0;
-  const hu = flagUrl(v.home, 640), au = flagUrl(v.away, 640);
+  const hu = v.homeCrest ? null : flagUrl(v.home, 640), au = v.awayCrest ? null : flagUrl(v.away, 640);
   const ACC = (t && t.accent) || T.accent;
   const topX = seam ? seam[0] : 60, botX = seam ? seam[1] : 40;
   const homeClip = `polygon(0 0, ${topX}% 0, ${botX}% 100%, 0 100%)`;
   const awayClip = `polygon(${topX}% 0, 100% 0, 100% 100%, ${botX}% 100%)`;
   const dTop = discTop == null ? 50 : discTop;
   const cs = codeSize || 30;
-  // Team-colour seams for flagless (club) halves — de-clashed + with crest plates.
-  const pal = matchSeam(v.home, v.away);
+  const { pal } = v;
+  // with a league line on top, the badges sit lower so they never touch it
+  const crest = { size: Math.min(56, Math.round(H * (meta ? 0.36 : 0.42))), top: meta ? '49%' : '42%' };
+  // far enough from the middle that the score box never covers a badge on a narrow screen
+  const apart = Math.round((disc || 25) * 2.2 + crest.size / 2 + 6);
   const showForm = codes && t && t.density >= 2 && H >= 118 && (v.homeForm || v.awayForm);
   return (
     <div style={{ position: 'relative', width: W, height: H, overflow: 'hidden', borderRadius: R, flexShrink: 0, background: '#1d2028' }}>
-      {hu
-        ? <img src={hu} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', clipPath: homeClip }} />
-        : <div style={{ position: 'absolute', inset: 0, clipPath: homeClip, background: pal.home.seam }} />}
-      {au
-        ? <img src={au} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', clipPath: awayClip }} />
-        : <div style={{ position: 'absolute', inset: 0, clipPath: awayClip, background: pal.away.seam }} />}
+      <Half flag={hu} crest={v.homeCrest} color={pal.home.seam} clip={homeClip} left="25%" />
+      <Half flag={au} crest={v.awayCrest} color={pal.away.seam} clip={awayClip} left="75%" />
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
         <line x1={topX} y1={-2} x2={botX} y2={102} stroke="rgba(0,0,0,0.5)" strokeWidth={6} vectorEffect="non-scaling-stroke" />
         <line x1={topX} y1={-2} x2={botX} y2={102} stroke={ACC} strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
       </svg>
       <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(10,11,14,0.62) 0%, rgba(10,11,14,0.05) 24%, rgba(12,13,17,0.12) 54%, rgba(20,22,27,0.98) 100%)' }} />
-      {/* Club crest on a CONTRASTING plate so it never blends into its own
-          team-colour seam (e.g. Liverpool's red crest on the red half). Nations
-          render their flag instead. */}
-      {!hu && v.homeCrest && (
-        <CrestBadge src={v.homeCrest} plate={pal.home.plate} size={Math.min(56, Math.round(H * 0.42))} left="25%" />
-      )}
-      {!au && v.awayCrest && (
-        <CrestBadge src={v.awayCrest} plate={pal.away.plate} size={Math.min(56, Math.round(H * 0.42))} left="75%" />
-      )}
+      {v.homeCrest && <CrestBadge src={v.homeCrest} plate={pal.home.plate} {...crest} left={`min(25%, calc(50% - ${apart}px))`} />}
+      {v.awayCrest && <CrestBadge src={v.awayCrest} plate={pal.away.plate} {...crest} left={`max(75%, calc(50% + ${apart}px))`} />}
       {meta &&
         <div style={{ position: 'absolute', top: 11, left: 14, right: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', zIndex: 3 }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
             {icon && dsMark(icon, 14, 'rgba(255,255,255,0.92)')}
             <span style={{ ...label(9.5), color: 'rgba(255,255,255,0.92)', textShadow: '0 1px 4px rgba(0,0,0,0.6)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v.league}{v.stage ? ' · ' + v.stage : ''}</span>
           </span>
-          <span style={{ textShadow: '0 1px 4px rgba(0,0,0,0.7)', flexShrink: 0 }}><StatusTag v={v} /></span>
+          <span style={{ flexShrink: 0, display: 'inline-flex', padding: '4px 8px', borderRadius: 6, background: 'rgba(11,11,13,0.78)' }}><StatusTag v={v} /></span>
         </div>}
       {codes &&
         <div style={{ position: 'absolute', left: 0, right: 0, bottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', padding: '0 16px', zIndex: 3 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5, alignItems: 'flex-start' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-              {hu && <Flag name={v.home} w={Math.round(cs * 0.86)} h={Math.round(cs * 0.58)} radius={2} />}
-              <span style={{ ...codeType(cs), color: '#fff', textShadow: '0 1px 6px rgba(0,0,0,0.66)' }}>{teamCode(v.home)}</span>
+              {hu && <Flag name={v.home} w={Math.round(cs * 0.86)} h={Math.round(cs * 0.58)} />}
+              <span style={{ ...codeType(cs), color: '#fff', textShadow: '0 1px 6px rgba(0,0,0,0.66)' }}>{v.homeCode}</span>
             </span>
-            {showForm && <MiniForm form={v.homeForm} size={Math.round(cs * 0.4)} />}
+            {showForm && <MiniForm form={v.homeForm} size={17} />}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5, alignItems: 'flex-end' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-              <span style={{ ...codeType(cs), color: '#fff', textShadow: '0 1px 6px rgba(0,0,0,0.66)' }}>{teamCode(v.away)}</span>
-              {au && <Flag name={v.away} w={Math.round(cs * 0.86)} h={Math.round(cs * 0.58)} radius={2} />}
+              <span style={{ ...codeType(cs), color: '#fff', textShadow: '0 1px 6px rgba(0,0,0,0.66)' }}>{v.awayCode}</span>
+              {au && <Flag name={v.away} w={Math.round(cs * 0.86)} h={Math.round(cs * 0.58)} />}
             </span>
-            {showForm && <MiniForm form={v.awayForm} size={Math.round(cs * 0.4)} />}
+            {showForm && <MiniForm form={v.awayForm} size={17} />}
           </div>
         </div>}
       <div style={{ position: 'absolute', left: '50%', top: dTop + '%', transform: 'translate(-50%,-50%)', zIndex: 4 }}><ScorePlate v={v} t={t} size={disc || 25} /></div>
     </div>
   );
 }
-
-export default { T, disp, num, label, Flag, FlagBleedBg, segColors, ProbViz, RiskPill, VerdictPill, MiniForm, StatusTag, ScorePlate, VersusHero };

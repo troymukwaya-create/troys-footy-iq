@@ -1,12 +1,7 @@
 // ─── THE PAPER TRAIL ─────────────────────────────────────────────────
-// The intro IS a receipt, printing out of a slot as you scroll. Built
-// only from things that are ours: the Receipt, the terminal, the flag
-// bleed, the orbit dot. No aurora blobs, no floating phones, no pillars.
-//
-// Beats: wordmark → manifesto → EXHIBIT A (a real upcoming call, live
-// from the API, on a flag-bled tile) → the terms, printed as line items
-// (misses in red) → "tomorrow's paper" email line item → perforation →
-// TEAR HERE, which tears the stub off and drops you into the app.
+// The intro IS a receipt, printing out of a slot as you scroll: wordmark,
+// what we do, one real upcoming prediction, the leagues, the terms, and a stub
+// to tear off, which drops you into the app.
 //
 // Reduced motion: the paper arrives fully printed, the tear is instant.
 
@@ -14,15 +9,12 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
-import FlagBleed from '../components/FlagBleed.jsx';
-import { EmailCapture } from '../components/EmailCapture.jsx';
-import { getMatchColor } from '../constants/nationColors.js';
-import { flagUrl } from '../constants/nationFlags.js';
+import { MatchCard } from '../components/MatchGrid.jsx';
+import LeagueMark from '../components/LeagueMark.jsx';
+import { api } from '../hooks/useQueries.js';
+import { LEAGUES, NO_PREDICTIONS } from '../constants/leagues.js';
 import DecryptedText from '../components/reactbits/DecryptedText.jsx';
 import LiquidBackground from '../components/LiquidBackground.jsx';
-
-const RAW_BASE = import.meta.env.VITE_API_URL || '/api';
-const API_BASE = RAW_BASE.endsWith('/api') ? RAW_BASE : `${RAW_BASE.replace(/\/+$/, '')}/api`;
 
 const ease = [0.16, 1, 0.3, 1];
 // Each block "prints" as it emerges — a short rise, nothing showy.
@@ -35,84 +27,22 @@ const print = {
 
 const MONO = 'var(--font-mono, "IBM Plex Mono", monospace)';
 
-// Static fallback when the API is cold — a real settled call, labelled.
-const FALLBACK_MATCH = {
-  home: 'Mexico', away: 'South Africa',
-  kickoffLabel: 'OPENING NIGHT · SETTLED 2–0',
-  probs: { home: 67.3, draw: 21.5, away: 11.2 },
-  pick: 'Mexico', risk: 'LOW',
-  scoreline: '2-0',
-  settled: true,
-};
-
-function useExhibitA() {
+// Our next prediction, from the biggest league playing. null while loading, false when there is none.
+function useExhibit() {
   const [match, setMatch] = useState(null);
   useEffect(() => {
     let on = true;
-    fetch(`${API_BASE}/fixtures/upcoming`)
-      .then(r => r.json())
-      .then(d => {
-        if (!on) return;
-        const f = (d?.fixtures || []).find(x =>
-          x?.probability?.probabilities && x.league?.code === 'WC' && flagUrl(x.homeTeam?.name) && flagUrl(x.awayTeam?.name));
-        if (!f) return;
-        const p = f.probability;
-        const { home, draw, away } = p.probabilities;
-        setMatch({
-          home: f.homeTeam.name, away: f.awayTeam.name,
-          kickoffLabel: new Date(f.date).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }).toUpperCase(),
-          probs: { home, draw, away },
-          pick: home >= draw && home >= away ? f.homeTeam.name : (away >= draw ? f.awayTeam.name : 'Draw'),
-          risk: p.riskLevel || 'MEDIUM',
-          scoreline: p.topScorelines?.[0]?.score || null,
-          settled: false,
-        });
-      })
-      .catch(() => {});
+    const rank = (f) => LEAGUES.findIndex((l) => l.code === f.league.code);
+    api.get('/fixtures/upcoming')
+      .then(({ data }) => data.fixtures.filter((f) => f.probability).sort((a, b) => rank(a) - rank(b))[0] || false)
+      .catch(() => false)
+      .then((f) => { if (on) setMatch(f); });
     return () => { on = false; };
   }, []);
-  return match || FALLBACK_MATCH;
+  return match;
 }
 
-const RISK_PLAIN = { LOW: 'we’re confident', MEDIUM: 'we lean this way', HIGH: 'a coin flip — and we say so' };
-
-// One real call on a flag-bled tile — the product, exhibited on the paper.
-function ExhibitTile({ m }) {
-  const h = Math.max(4, Math.round(m.probs.home));
-  const a = Math.max(4, Math.round(m.probs.away));
-  return (
-    <div style={{ position: 'relative', isolation: 'isolate', overflow: 'hidden', borderRadius: 14, border: '1px solid rgba(255,255,255,0.12)', padding: '16px 18px', background: '#101114' }}>
-      <FlagBleed home={m.home} away={m.away} opacity={0.6} />
-      <div style={{ fontFamily: MONO, fontSize: 11, letterSpacing: '0.08em', color: 'rgba(255,255,255,0.55)', marginBottom: 6 }}>{m.kickoffLabel}</div>
-      <div style={{ fontSize: 'clamp(16px,4.2vw,20px)', fontWeight: 800, color: '#fff', lineHeight: 1.35 }}>
-        <span style={{ whiteSpace: 'nowrap' }}>
-          <img src={flagUrl(m.home, 40)} alt="" width="20" height="14" style={{ display: 'inline', borderRadius: 2, verticalAlign: -1, marginRight: 7 }} />
-          {m.home}
-        </span>
-        {' '}<span style={{ color: 'rgba(255,255,255,0.45)', fontWeight: 600 }}>v</span>{' '}
-        <span style={{ whiteSpace: 'nowrap' }}>
-          {m.away}
-          <img src={flagUrl(m.away, 40)} alt="" width="20" height="14" style={{ display: 'inline', borderRadius: 2, verticalAlign: -1, marginLeft: 7 }} />
-        </span>
-      </div>
-      <div style={{ display: 'flex', height: 7, borderRadius: 4, overflow: 'hidden', gap: 2, marginTop: 14 }}>
-        <div style={{ width: `${h}%`, background: getMatchColor(m.home), borderRadius: '4px 0 0 4px' }} />
-        <div style={{ flex: 1, background: 'rgba(255,255,255,0.16)' }} />
-        <div style={{ width: `${a}%`, background: getMatchColor(m.away), borderRadius: '0 4px 4px 0' }} />
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: MONO, fontSize: 12, color: 'rgba(255,255,255,0.6)', marginTop: 7 }}>
-        <span>{m.home} {Math.round(m.probs.home)}%</span>
-        <span>draw {Math.round(m.probs.draw)}%</span>
-        <span>{Math.round(m.probs.away)}%</span>
-      </div>
-      <div style={{ marginTop: 12, fontSize: 14, color: 'rgba(255,255,255,0.85)' }}>
-        Our call: <b style={{ color: '#fff' }}>{m.pick}</b>
-        <span style={{ color: m.risk === 'LOW' ? '#22C55E' : '#EAB308', fontSize: 12.5 }}> · {m.settled ? 'called before kickoff — and it landed' : RISK_PLAIN[m.risk]}</span>
-        {m.scoreline && <span style={{ color: 'rgba(255,255,255,0.5)', fontSize: 12.5 }}> · most likely {m.scoreline}</span>}
-      </div>
-    </div>
-  );
-}
+const caption = { fontFamily: MONO, fontSize: 12, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.6)', textAlign: 'center', marginBottom: 14 };
 
 function LineItem({ left, right, color }) {
   return (
@@ -142,8 +72,8 @@ function Marginalia() {
   return (
     <div className="pt-marginalia">
       <style>{`@media (max-width: 1099px) { .pt-marginalia { display: none; } }`}</style>
-      {note('left', 'WORLD CUP 2026 · 104 MATCHES · 104 RECEIPTS')}
-      {note('right', 'EVERY CALL LOCKED BEFORE KICKOFF · MISSES PRINTED TOO')}
+      {note('left', 'EVERY PREDICTION ON THE RECORD')}
+      {note('right', 'MISSES INCLUDED')}
     </div>
   );
 }
@@ -151,9 +81,8 @@ function Marginalia() {
 export default function HowItWorks() {
   const navigate = useNavigate();
   const reduce = useReducedMotion();
-  const exhibit = useExhibitA();
+  const exhibit = useExhibit();
   const [tearing, setTearing] = useState(false);
-  const stubRef = React.useRef(null);
 
   // Visiting the guide counts as "welcomed" — so a first-timer who lands here
   // and navigates away (or refreshes) is never bounced back to this gate forever.
@@ -182,7 +111,6 @@ export default function HowItWorks() {
         transition={{ duration: 0.5, ease }}
         style={{ position: 'relative', zIndex: 1, width: 'min(700px, 93vw)', margin: '-12px auto 0', background: '#14161B', border: '1px solid rgba(255,255,255,0.10)', borderTop: 'none', boxShadow: '0 40px 110px rgba(0,0,0,0.6)', padding: 'clamp(40px,7vw,60px) clamp(22px,6vw,58px) 0' }}
       >
-        {/* header zone gets the subtlest hint of the day's flags */}
         <div style={{ textAlign: 'center' }}>
           <motion.div {...print}>
             <svg width="58" height="58" viewBox="0 0 100 100" aria-label="Oddyessa" style={{ display: 'block', margin: '0 auto', overflow: 'visible' }}>
@@ -192,7 +120,7 @@ export default function HowItWorks() {
             <div className="font-display" style={{ fontSize: 'clamp(30px,8vw,40px)', fontWeight: 800, marginTop: 8 }}>
               <span style={{ color: 'var(--accent)' }}>Odd</span>yessa
             </div>
-            <div style={{ fontFamily: MONO, fontSize: 13, letterSpacing: '0.14em', color: 'rgba(255,255,255,0.55)', marginTop: 10 }}>
+            <div style={{ fontFamily: MONO, fontSize: 13, letterSpacing: '0.14em', color: 'rgba(255,255,255,0.65)', marginTop: 10 }}>
               <span style={{ color: 'var(--accent)' }}>&gt;</span> <DecryptedText text="read the game" speed={42} startDelay={260} /><span className="terminal-cursor" aria-hidden>_</span>
             </div>
           </motion.div>
@@ -203,50 +131,43 @@ export default function HowItWorks() {
             <DecryptedText text="Football predictions that " speed={28} startDelay={420} />
             <span style={{ color: 'var(--accent)', whiteSpace: 'nowrap' }}><DecryptedText text="show their work." speed={28} startDelay={780} /></span>
           </motion.h1>
-          <motion.p {...print} style={{ fontFamily: MONO, fontSize: 'clamp(12.5px,3.4vw,15px)', lineHeight: 1.7, color: 'rgba(255,255,255,0.6)', maxWidth: 460, margin: '16px auto 0' }}>
-            <DecryptedText text="Before every match we work out who should win, the likely score, and why — and put it on the record before kickoff." speed={14} revealEvery={1} startDelay={1100} />
+          <motion.p {...print} style={{ fontFamily: MONO, fontSize: 'clamp(12.5px,3.4vw,15px)', lineHeight: 1.7, color: 'rgba(255,255,255,0.72)', maxWidth: 460, margin: '16px auto 0' }}>
+            <DecryptedText text="Before every match we work out who should win, the likely score and why, and put it on the record." speed={14} revealEvery={1} startDelay={1100} />
           </motion.p>
         </div>
 
         <Dashed />
 
-        {/* EXHIBIT A — a real call */}
-        <motion.div {...print} style={{ fontFamily: MONO, fontSize: 12, letterSpacing: '0.22em', color: 'rgba(255,255,255,0.38)', textAlign: 'center', marginBottom: 14 }}>
-          <DecryptedText text={`EXHIBIT A · ${exhibit.settled ? 'A CALL THAT LANDED' : 'A LIVE CALL, BEFORE KICKOFF'}`} speed={24} />
-        </motion.div>
-        <motion.div {...print}>
-          <ExhibitTile m={exhibit} />
-        </motion.div>
-        <motion.p {...print} style={{ fontFamily: MONO, fontSize: 12, color: 'rgba(255,255,255,0.4)', textAlign: 'center', marginTop: 12 }}>
-          ↳ tap any match inside for the full reasoning
-        </motion.p>
+        {exhibit !== false && (
+          <>
+            <motion.div {...print} style={caption}>EXHIBIT A · OUR NEXT PREDICTION</motion.div>
+            <motion.div {...print}>
+              {exhibit
+                ? <MatchCard fixture={exhibit} dated onSelect={() => navigate(`/?tab=home&match=${exhibit.id}`)} />
+                : <div className="skeleton" style={{ height: 268, borderRadius: 14 }} />}
+            </motion.div>
+            <Dashed />
+          </>
+        )}
+
+        <motion.div {...print} style={caption}>{LEAGUES.filter((l) => !NO_PREDICTIONS[l.code]).length} LEAGUES, EVERY ROUND</motion.div>
+        <motion.ul {...print} style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 12 }}>
+          {LEAGUES.filter((l) => !NO_PREDICTIONS[l.code]).map((l) => <li key={l.code} title={l.name}><LeagueMark code={l.code} size={46} /><span className="sr-only">{l.name}</span></li>)}
+        </motion.ul>
 
         <Dashed />
 
         {/* the terms, printed */}
-        <LineItem left="EVERY MATCH" right="A CALL + THE WHY" />
-        <LineItem left="EVERY CALL" right="LOCKED PRE-KICKOFF" />
+        <LineItem left="EVERY MATCH" right="THE CHANCES AND THE WHY" />
+        <LineItem left="EVERY PREDICTION" right="RECORDED BEFORE KICKOFF" />
         <LineItem left="EVERY RESULT" right="GRADED IN PUBLIC" />
         <LineItem left="OUR MISSES" right="PRINTED TOO" color="#EF4444" />
 
         <Dashed />
 
-        {/* tomorrow's paper — the email is the same object as this page */}
-        <motion.div {...print}>
-          <div style={{ fontFamily: MONO, fontSize: 12, letterSpacing: '0.22em', color: 'rgba(255,255,255,0.38)', textAlign: 'center' }}>
-            <DecryptedText text="DAILY EDITION" speed={26} />
-          </div>
-          <p style={{ fontSize: 'clamp(15px,4vw,17px)', fontWeight: 700, textAlign: 'center', margin: '10px 0 14px' }}>
-            Get tomorrow’s paper in your inbox — every morning, before kickoff.
-          </p>
-          <EmailCapture source="paper_trail" compact onDone={() => stubRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' })} />
-        </motion.div>
-
-        <div style={{ height: 34 }} />
-
         {/* printed fine print */}
-        <motion.p {...print} style={{ fontFamily: MONO, fontSize: 10.5, lineHeight: 1.7, color: 'rgba(255,255,255,0.35)', textAlign: 'center', paddingBottom: 26 }}>
-          INFORMATION, NOT BETTING ADVICE · WE DON’T TAKE BETS · 18+ · PLEASE PLAY RESPONSIBLY
+        <motion.p {...print} style={{ fontFamily: MONO, fontSize: 11, lineHeight: 1.7, color: 'rgba(255,255,255,0.6)', textAlign: 'center', paddingBottom: 26 }}>
+          INFORMATION, NOT BETTING ADVICE · WE DON'T TAKE BETS · 18+ · PLEASE PLAY RESPONSIBLY
         </motion.p>
 
         {/* perforation */}
@@ -257,7 +178,6 @@ export default function HowItWorks() {
 
       {/* ── THE STUB — tear it off to step inside ── */}
       <motion.button
-        ref={stubRef}
         onClick={tear}
         animate={tearing ? { rotate: 7, y: 110, opacity: 0 } : {}}
         whileHover={reduce ? {} : { rotate: 0.8 }}
@@ -270,14 +190,14 @@ export default function HowItWorks() {
         }}
         aria-label="Tear the receipt and step inside Oddyessa"
       >
-        <span style={{ fontFamily: MONO, fontSize: 12, letterSpacing: '0.26em', color: 'rgba(255,255,255,0.45)', display: 'block' }}>
+        <span style={{ fontFamily: MONO, fontSize: 12, letterSpacing: '0.26em', color: 'rgba(255,255,255,0.6)', display: 'block' }}>
           ✂ TEAR HERE
         </span>
         <span className="font-display" style={{ display: 'inline-flex', alignItems: 'center', gap: 10, marginTop: 12, fontSize: 'clamp(18px,5vw,24px)', fontWeight: 800, color: '#fff' }}>
-          View today's locked calls <ArrowRight size={20} style={{ color: 'var(--accent)' }} />
+          See the predictions <ArrowRight size={20} style={{ color: 'var(--accent)' }} />
         </span>
-        <span style={{ display: 'block', fontSize: 12.5, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
-          free · no account needed
+        <span style={{ display: 'block', fontSize: 13, color: 'rgba(255,255,255,0.65)', marginTop: 8 }}>
+          Free, no account needed
         </span>
       </motion.button>
     </div>

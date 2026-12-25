@@ -31,9 +31,9 @@
 
   /* Text */
   --text-primary:   rgba(255,255,255, 0.92);
-  --text-secondary: rgba(255,255,255, 0.60);
-  --text-tertiary:  rgba(255,255,255, 0.36);
-  --text-muted:     rgba(255,255,255, 0.20);
+  --text-secondary: rgba(255,255,255, 0.70);
+  --text-tertiary:  rgba(255,255,255, 0.58);
+  --text-muted:     rgba(255,255,255, 0.48);
 
   /* Brand signature (replaces generic blue) */
   --signature-light: #8C2820;
@@ -126,11 +126,21 @@
   .orbit-spinner { animation-duration: 2.6s !important; }
 }
 
+:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (pointer: coarse) { .icon-btn { width: 44px; height: 44px; } }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .skeleton, .animate-fade-in, .animate-pulse { animation: none !important; }
+}
+
 /* ── Mobile readability + stop iOS input-zoom ─────────────────────── */
-@media (max-width: 768px) {
+@media (max-width: 1023px) {
   body { font-size: 15px; }
   input, select, textarea { font-size: 16px; }
 }
+
+/* Above the moving background, which is positioned and would cover it. */
+.app-header { position: relative; z-index: 30; background: var(--bg-surface); }
 
 /* Full-height app shell — uses dynamic viewport height on mobile so the
    fixed bottom nav is never hidden behind the browser address bar. */
@@ -144,8 +154,9 @@
    panels. On mobile only ONE panel renders at a time, so we let the
    DOCUMENT scroll instead of trapping scroll in a panel — that's what
    lets Safari collapse its URL bar and run the page full-bleed behind
-   the Dynamic Island and the floating toolbar. */
-@media (max-width: 768px) {
+   the Dynamic Island and the floating toolbar. Tablets get it too: three
+   columns need at least 1024px. */
+@media (max-width: 1023px) {
   html, body { height: auto; overflow-x: clip; }
   .app-shell { height: auto; min-height: 100dvh; overflow: visible; }
   .panel-row { flex: 1 1 auto; overflow: visible; min-height: 0; }
@@ -154,16 +165,13 @@
     height: auto !important;
     min-height: 0 !important;
   }
-  /* The trust strip + nav ride together as a pinned glass header that
-     clears the Dynamic Island; content scrolls behind it. */
+  /* The record strip and the top bar stay pinned below the Dynamic Island. */
   .app-header {
     position: sticky;
     top: 0;
     z-index: 40;
     padding-top: env(safe-area-inset-top);
-    background: var(--bg-surface);
   }
-  .top-nav { position: static !important; }
 }
 
 @layer components {
@@ -187,11 +195,167 @@
 
   /* ─── SECTION HEADERS ─────────────────────────────── */
   .section-title {
-    font-size: 11px;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.3;
+    margin-bottom: 12px;
+  }
+
+  /* ─── BUTTONS ─────────────────────────────────────── */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 9px 16px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    background: var(--accent);
+    color: #fff;
+    font-size: 13.5px;
     font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-tertiary);
+    transition: background 160ms ease, border-color 160ms ease;
+  }
+  .btn:hover { background: #a93226; }
+  .btn:active { transform: translateY(1px); }
+  .btn-ghost { background: rgba(255,255,255,0.05); border-color: var(--border-strong); }
+  .btn-ghost:hover { background: rgba(255,255,255,0.1); }
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+    transition: background 160ms ease, color 160ms ease;
+  }
+  .icon-btn:hover, .icon-btn[aria-pressed="true"] { background: rgba(255,255,255,0.1); color: #fff; }
+  .icon-btn:active { transform: translateY(1px); }
+  .link-btn { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); text-underline-offset: 3px; }
+  .link-btn:hover { color: #fff; text-decoration: underline; }
+
+  /* Whole cards that open something */
+  .home-card, .rail-call { cursor: pointer; transition: border-color 160ms ease; }
+  .home-card:hover, .rail-call:hover { border-color: rgba(255,255,255,0.3) !important; }
+  .home-card:active, .rail-call:active { transform: translateY(1px); }
+  /* skips the paint work of cards far off screen, so long lists scroll smoothly */
+  .match-tile { content-visibility: auto; contain-intrinsic-size: auto 268px; }
+
+  /* ─── TABS ────────────────────────────────────────── */
+  .tabs {
+    display: flex;
+    gap: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-bottom: 16px;
+    box-shadow: inset 0 -1px 0 var(--border-strong);
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button {
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    transition: color 160ms ease;
+  }
+  .tabs button:hover { color: #fff; }
+  .tabs button[aria-selected="true"] { color: #fff; box-shadow: inset 0 -2px 0 var(--accent); }
+
+  /* ─── TABLES OF NUMBERS ───────────────────────────── */
+  .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .data-table th, .data-table td { padding: 10px 7px; text-align: right; white-space: nowrap; border-top: 1px solid var(--border-default); }
+  .data-table th:first-child, .data-table td:first-child { text-align: left; padding-left: 0; }
+  .data-table th:last-child, .data-table td:last-child { padding-right: 0; }
+  .data-table thead th { border-top: 0; font-size: 12px; font-weight: 500; color: var(--text-tertiary); }
+  .data-table tbody th { font-weight: 600; white-space: normal; }
+  .data-table td { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+
+  .league-table th:nth-child(2) { text-align: left; width: 99%; }
+  .league-table td:first-child { width: 26px; }
+  .league-table abbr { text-decoration: none; }
+  .league-table .points { color: #fff; font-weight: 600; }
+  .league-table tbody button { display: flex; align-items: center; gap: 11px; text-align: left; }
+  .league-table tbody button:hover span { text-decoration: underline; text-underline-offset: 3px; }
+  .league-table tbody tr:hover { background: rgba(255,255,255,0.03); }
+  @media (max-width: 640px) { .league-table .wide { display: none; } }
+
+  .top-nav { display: flex; align-items: center; justify-content: space-between; padding: 7px 16px; border-bottom: 1px solid var(--border-subtle); }
+  .nav-link { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 10px; border-radius: var(--radius-md); font-size: 13px; font-weight: 500; color: var(--text-secondary); white-space: nowrap; }
+  .nav-link:hover { background: rgba(255,255,255,0.06); color: #fff; }
+
+  .field { width: 100%; min-height: 44px; padding: 9px 12px; border-radius: 10px; font-size: 16px; color: var(--text-primary); background: var(--bg-raised); border: 1px solid var(--border-default); }
+
+  .dialog { width: calc(100% - 32px); max-height: 88dvh; margin: auto; overflow-y: auto; overscroll-behavior: contain; color: var(--text-primary); background: linear-gradient(160deg, #14161B, #0B0B0D); border: 1px solid var(--border-default); border-radius: 20px; }
+  .dialog::backdrop { background: rgba(8, 8, 10, 0.84); }
+  .dialog-body { padding: 18px 20px 22px; }
+  @media (max-width: 640px) {
+    .dialog { width: 100%; max-width: 100% !important; margin: auto 0 0; border-width: 1px 0 0; border-radius: 20px 20px 0 0; }
+    .dialog-body { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
+  }
+
+  /* Forecasts compared: a table whose middle column is a bar */
+  .compare { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .compare th, .compare td { padding: 6px 0; text-align: left; white-space: nowrap; }
+  .compare thead th { font-size: 12px; font-weight: 500; color: var(--text-tertiary); padding-bottom: 8px; }
+  .compare tbody th { width: 1%; padding-right: 14px; font-weight: 500; color: var(--text-secondary); }
+  .compare td { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+  .compare th:last-child, .compare td:last-child { width: 1%; text-align: right; padding-left: 12px; }
+  .compare .bar { display: inline-block; vertical-align: -1px; height: 12px; min-width: 2px; margin-right: 8px; border-radius: 0 4px 4px 0; background: #6B7380; }
+  .compare .ours th, .compare .ours td { color: #fff; font-weight: 700; }
+  .compare .ours .bar { background: var(--accent); }
+
+  .result-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 6px; text-align: left; border-radius: var(--radius-md); }
+  .result-row:hover { background: rgba(255,255,255,0.04); }
+  .name-short { display: none; }
+  @media (max-width: 480px) { .name-long { display: none; } .name-short { display: inline; } }
+
+  .record-strip { display: flex; justify-content: center; gap: 0 18px; width: 100%; padding: 7px 12px; background: #070708; border-bottom: 1px solid var(--border-default); font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; }
+  .record-strip span:first-child { color: #fff; font-weight: 600; }
+  .record-strip:hover span { text-decoration: underline; text-underline-offset: 3px; }
+  @media (max-width: 480px) { .record-strip span:nth-child(3) { display: none; } }
+
+  .league-table.compact { font-size: 12.5px; }
+  .league-table.compact .wide { display: none; }
+  .league-table.compact th, .league-table.compact td { padding-top: 6px; padding-bottom: 6px; }
+  .league-table tr.marked { background: var(--accent-muted); }
+
+  /* ─── LEAGUE LIST ─────────────────────────────────── */
+  .league-heading { display: flex; align-items: center; gap: 11px; width: 100%; text-align: left; font-size: 17px; font-weight: 700; font-stretch: 116%; letter-spacing: -0.015em; }
+  .league-heading .sub { font-size: 13px; font-weight: 500; font-stretch: 100%; letter-spacing: 0; color: var(--text-tertiary); }
+  .league-heading:hover span:nth-child(2) { text-decoration: underline; text-underline-offset: 4px; }
+  .count { min-width: 20px; padding: 1px 6px; border-radius: 99px; background: rgba(255,255,255,0.12); color: #fff; font: 600 11px/18px var(--font-mono); text-align: center; }
+  .league-link .count { margin-left: auto; }
+  .day-filter { display: flex; gap: 4px; padding: 0 10px 8px; }
+  .day-filter button { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 0 8px; border-radius: var(--radius-md); font-size: 13px; font-weight: 600; color: var(--text-secondary); transition: background 160ms ease, color 160ms ease; }
+  .day-filter button:hover { background: rgba(255,255,255,0.06); color: #fff; }
+  .day-filter button[aria-current="page"] { background: rgba(255,255,255,0.12); color: #fff; }
+  .league-list { display: grid; padding: 4px 8px 0; }
+  .league-link {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 36px;
+    padding: 4px 8px;
+    border-radius: var(--radius-md);
+    text-align: left;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    transition: background 160ms ease, color 160ms ease;
+  }
+  .league-link:hover { background: rgba(255,255,255,0.06); color: #fff; }
+  .league-link[aria-current="page"] { background: var(--accent-muted); color: #fff; font-weight: 700; }
+  @media (max-width: 1023px) {
+    .league-list { grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 8px 12px 0; }
+    .league-link { position: relative; }
+    .league-link .count { position: absolute; top: 6px; right: 6px; }
+    .day-filter button { min-height: 44px; }
+    .league-link { flex-direction: column; justify-content: center; gap: 7px; min-height: 78px; text-align: center; font-size: 12px; line-height: 1.2; background: var(--bg-raised); }
   }
 
   /* ─── PROBABILITY BARS ────────────────────────────── */
@@ -321,3 +485,18 @@
 }
 .odd-pulse { animation: odd-pulse 1.6s ease-out infinite; }
 @media (prefers-reduced-motion: reduce) { .odd-pulse { animation: none; } }
+
+/* Bottom bar on phones and tablets. Solid, because blurring what scrolls under it stutters. */
+.mobile-nav {
+  position: fixed; z-index: 100; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  display: flex; gap: 4px; padding: 5px; border-radius: 18px;
+  background: #121317; border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+.mobile-nav button {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; width: 84px; padding: 7px 0 6px; border-radius: 13px;
+  font-size: 11.5px; font-weight: 600; color: var(--text-secondary); transition: color 0.18s ease, background-color 0.18s ease;
+}
+.mobile-nav button[aria-current] { color: #fff; background: rgba(192, 57, 43, 0.24); }
+.mobile-nav button[aria-current] svg { color: #E4604F; }
+.mobile-nav button:active { background: rgba(255, 255, 255, 0.08); }
+@media (min-width: 1024px) { .mobile-nav { display: none; } }

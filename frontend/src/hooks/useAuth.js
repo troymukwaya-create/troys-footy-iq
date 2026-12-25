@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-// Same base-resolution as analytics.js — works in dev (proxy) and prod (Render).
+// Same base-resolution as analytics.js: works through the dev proxy and in production.
 const RAW_BASE = import.meta.env.VITE_API_URL || '/api';
 const API_BASE = RAW_BASE.endsWith('/api') ? RAW_BASE : `${RAW_BASE.replace(/\/+$/, '')}/api`;
 const TKEY = 'oddyessa_session';
@@ -20,6 +20,7 @@ export const useAuth = create((set, get) => ({
   ready: false,           // finished the initial /me validation
   authOpen: false,        // sign-in modal
   slipsOpen: false,       // saved-slips modal
+  methods: { email: false, google: false }, // sign-in methods this server can do
 
   openAuth: () => set({ authOpen: true }),
   closeAuth: () => set({ authOpen: false }),
@@ -28,6 +29,9 @@ export const useAuth = create((set, get) => ({
 
   // Validate the stored session on load → keeps people signed in across visits.
   init: async () => {
+    call('/auth/options').then(r => r.json())
+      .then(d => set({ methods: { email: !!d.email, google: !!d.google && !!import.meta.env.VITE_GOOGLE_CLIENT_ID } }))
+      .catch(() => { /* no sign-in button, the site works without one */ });
     const token = get().token;
     if (!token) { set({ ready: true }); return; }
     try {
@@ -38,7 +42,7 @@ export const useAuth = create((set, get) => ({
   },
 
   requestLink: async (email) => {
-    try { const res = await call('/auth/request', { method: 'POST', body: { email } }); return res.ok; }
+    try { const res = await call('/auth/request', { method: 'POST', body: { email } }); return res.ok && !!(await res.json()).emailSending; }
     catch { return false; }
   },
 

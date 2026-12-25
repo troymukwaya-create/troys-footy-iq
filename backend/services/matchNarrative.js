@@ -161,14 +161,14 @@ export function buildStory({ homeName, awayName, ft, predictedOutcome, predicted
         kind: 'exact_hit',
         tag: 'EXACT',
         minute: null,
-        text: `We said ${pickName} (${pct}) and had ${scoreline.actual} as the most likely score before kickoff — and that's exactly how it finished. No drama, no asterisks.`,
+        text: `We said ${pickName} (${pct}) with ${scoreline.actual} as the most likely score. It finished exactly that way.`,
       };
     }
     return {
       kind: 'clean_hit',
       tag: 'CALLED',
       minute: null,
-      text: `We said ${pickName} (${pct}) and that's how it went — ${ftStr}. The kind of night the model is built for.`,
+      text: `We said ${pickName} (${pct}) and that's how it went: ${ftStr}.`,
     };
   }
 
@@ -177,7 +177,7 @@ export function buildStory({ homeName, awayName, ft, predictedOutcome, predicted
     kind: hasEvents ? 'miss_generic' : 'miss_nodata',
     tag: 'MISSED',
     minute: null,
-    text: `We leaned ${pickName} (${pct}); it finished ${ftStr}. No single moment broke this one — some matches just sit in the band where the favourite and the result part ways. We forecast the odds, not the certainties, and this one landed the other way. It stays on the receipt.`,
+    text: `We leaned ${pickName} (${pct}) and it finished ${ftStr}. This one goes down as a miss. It stays on the receipt.`,
   };
 }
 

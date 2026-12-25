@@ -35,7 +35,7 @@ api.interceptors.response.use(
 // Persist the last good fixtures payload to localStorage so a page reload
 // paints instantly from cache (stale-while-revalidate) — even while the
 // backend is still waking from a cold start. Fresh data swaps in silently.
-const FIXTURES_CACHE_KEY = 'oddyessa_fixtures_v1';
+const FIXTURES_CACHE_KEY = 'oddyessa_fixtures_v2';
 function readFixturesCache() {
   try {
     const raw = localStorage.getItem(FIXTURES_CACHE_KEY);
@@ -45,6 +45,17 @@ function readFixturesCache() {
 }
 function writeFixturesCache(value) {
   try { localStorage.setItem(FIXTURES_CACHE_KEY, JSON.stringify(value)); } catch { /* quota / private mode */ }
+}
+
+const MIN = 60 * 1000;
+// A minute while a match is on, otherwise until the next kickoff, half an hour at most.
+// An open tab must not keep the free database awake.
+function nextPoll(fixtures = []) {
+  const waits = fixtures
+    .filter((f) => f.status !== 'FINISHED')
+    .map((f) => new Date(f.date) - Date.now())
+    .filter((ms) => ms > -4 * 60 * MIN);
+  return Math.max(MIN, Math.min(30 * MIN, ...waits));
 }
 
 export function useFixtures() {
@@ -62,21 +73,21 @@ export function useFixtures() {
     // so it still refetches fresh data in the background immediately.
     initialData: readFixturesCache,
     initialDataUpdatedAt: 0,
-    refetchInterval: 10 * 60 * 1000,
-    staleTime: 5 * 60 * 1000,
+    refetchInterval: (query) => Math.max(10 * MIN, nextPoll(query.state.data?.fixtures)),
+    staleTime: 5 * MIN,
     retry: 2,
     retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 10000),
   });
 }
 
-export function useLiveMatches() {
+export function useLiveMatches(fixtures) {
   return useQuery({
     queryKey: ['live-matches'],
     queryFn: async () => {
       const { data } = await api.get('/fixtures/live');
       return Array.isArray(data) ? data : [];
     },
-    refetchInterval: 60 * 1000,
+    refetchInterval: () => nextPoll(fixtures),
     staleTime: 30 * 1000,
     retry: 2,
   });
@@ -84,8 +95,7 @@ export function useLiveMatches() {
 
 // ─── TEAM SEARCH + TEAM FIXTURES ────────────────────────────────────
 
-// Global team/country search — hits /fixtures/search?q= (API-Football's full
-// team database), so any team is findable, not just those in the current feed.
+// Any club in the leagues we follow.
 export function useTeamSearch(query) {
   const q = String(query || '').trim();
   return useQuery({
@@ -94,14 +104,14 @@ export function useTeamSearch(query) {
       const { data } = await api.get('/fixtures/search', { params: { q } });
       return Array.isArray(data?.results) ? data.results : [];
     },
-    enabled: q.length >= 3,
+    enabled: q.length >= 2,
     staleTime: 10 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
     retry: 1,
   });
 }
 
-// A single team's recent + upcoming fixtures (across all competitions).
+// A single team's recent and upcoming matches.
 export function useTeamFixtures(teamId) {
   return useQuery({
     queryKey: ['team-fixtures', teamId],
@@ -148,37 +158,12 @@ export function useAnalysis(matchId) {
     staleTime: (query) => {
       // Dynamic staleTime based on data quality
       const quality = query?.state?.data?.dataQuality;
-      const isWc = query?.state?.data?.match?.league?.code === 'WC';
-      // WC analyses track moving odds until the pre-kickoff lock — pinning
-      // them for 24h made the page contradict the (fresher) fixture cards.
-      if (quality === 'COMPLETE') return isWc ? 10 * 60 * 1000 : 24 * 60 * 60 * 1000;
-      if (quality === 'PARTIAL') return 5 * 60 * 1000; // 5 min — retry soon
+      if (quality === 'COMPLETE' || quality === 'PARTIAL') return 5 * 60 * 1000; // odds and scores move
       return 60 * 1000; // 1 min for insufficient — retry aggressively
     },
     gcTime: 24 * 60 * 60 * 1000,
     retry: 2,
     retryDelay: (attempt) => Math.min(2000 * 2 ** attempt, 15000),
-  });
-}
-
-// ─── AI ANALYSIS (progressive load — runs in parallel with useAnalysis) ───
-// Calls /api/analysis/:id/ai which: cache-checks (instant) or computes
-// fresh via Claude (5-30s). Uses a longer 60s timeout to survive Claude
-// cold calls. The frontend renders AI section as a skeleton until this
-// resolves, while model predictions from useAnalysis render immediately.
-
-export function useAIAnalysisProgressive(matchId, enabled = true) {
-  return useQuery({
-    queryKey: ['ai-analysis', matchId],
-    queryFn: async () => {
-      const { data } = await api.get(`/analysis/${matchId}/ai`, { timeout: 60000 });
-      return data?.ai || null;
-    },
-    enabled: !!matchId && enabled,
-    staleTime: 6 * 60 * 60 * 1000, // 6h matches DB cache TTL
-    gcTime: 24 * 60 * 60 * 1000,
-    retry: 1,
-    retryDelay: 3000,
   });
 }
 
@@ -226,24 +211,32 @@ export function useBriefing(fixtures) {
   });
 }
 
-// ─── STANDINGS ──────────────────────────────────────────────────────
+// ─── LEAGUES ────────────────────────────────────────────────────────
+// { league, table, next, latest }
 
-export function useStandings(leagueCode) {
+export function useLeague(code) {
   return useQuery({
-    queryKey: ['standings', leagueCode],
-    queryFn: async () => {
-      const { data } = await api.get(`/leagues/${leagueCode}/standings`);
-      return data;
-    },
-    enabled: !!leagueCode,
-    staleTime: 24 * 60 * 60 * 1000,
+    queryKey: ['league', code],
+    queryFn: async () => (await api.get(`/leagues/${code}`)).data,
+    enabled: !!code,
+    staleTime: 5 * 60 * 1000,
     retry: 1,
   });
 }
 
+// One match, for links to a match that is not in the main feed.
+export function useFixture(id) {
+  return useQuery({
+    queryKey: ['fixture', id],
+    queryFn: async () => (await api.get(`/fixtures/${id}`)).data,
+    enabled: !!id,
+    staleTime: 60 * 1000,
+    retry: (count, error) => error.response?.status !== 404 && count < 1,
+  });
+}
+
 // ─── PERFORMANCE (the public ledger) ────────────────────────────────
-// Powers the LedgerStrip + receipts. Shape: data.overall = { total_predictions,
-// correct, accuracy, avg_brier, ... } plus perModel / recentPredictions.
+// { overall, open, backtest, worldCup, perLeague, ledger }
 
 export function usePerformance() {
   return useQuery({
@@ -252,8 +245,20 @@ export function usePerformance() {
       const { data } = await api.get('/performance');
       return data?.data || null;
     },
+    staleTime: 30 * MIN,
+    retry: 1,
+  });
+}
+
+// How far ahead of saying 33/33/33 before every match, in percent. That guess has an error of 2/9.
+export const betterThanGuess = (brier) => 100 * (1 - Number(brier) * 4.5);
+
+// The latest graded matches.
+export function useRecentResults(limit = 12) {
+  return useQuery({
+    queryKey: ['recent-results', limit],
+    queryFn: async () => (await api.get('/results/recent', { params: { limit } })).data?.data || [],
     staleTime: 5 * 60 * 1000,
-    refetchInterval: 10 * 60 * 1000,
     retry: 1,
   });
 }

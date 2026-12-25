@@ -1,303 +1,58 @@
-import React, { useState } from 'react';
-import { Zap } from 'lucide-react';
-import { motion } from 'motion/react';
-import { useAIChat } from '../hooks/useQueries.js';
-import { QEDMark } from './QEDMark.jsx';
-import Spinner from './Spinner.jsx';
-import { FeaturedCall, EdgeRow } from './fixture/edgeCards.jsx';
+import React, { useMemo } from 'react';
+import { RailHead, GapRow } from './fixture/edgeCards.jsx';
+import { disp } from './fixture/primitives.jsx';
+import { fixtureView } from './fixture/oddData.js';
+import { usePerformance, useLeague } from '../hooks/useQueries.js';
+import LeagueMark from './LeagueMark.jsx';
+import { Table } from './LeagueView.jsx';
 
-// "Today's Edge" calls — rank upcoming fixtures by the model's biggest win-side
-// disagreement with the market (the value edge). team = the side we back; mkt =
-// the market-implied price (model% − edge pts).
-function buildEdgeCalls(fixtures) {
-  return (fixtures || [])
-    .filter(f => f.probability?.probabilities && f.probability?.valueEdges
-      && f.status !== 'FINISHED' && f.status !== 'FT' && f.homeTeam?.name && f.awayTeam?.name)
-    .map(f => {
-      const p = f.probability.probabilities;
-      const e = f.probability.valueEdges;
-      const hE = e.home ?? -99, aE = e.away ?? -99;
-      const side = hE >= aE ? 'home' : 'away';
-      const edge = Math.round(Math.max(0, side === 'home' ? hE : aE));
-      const team = side === 'home' ? f.homeTeam.name : f.awayTeam.name;
-      const opp = side === 'home' ? f.awayTeam.name : f.homeTeam.name;
-      const pct = Math.round(side === 'home' ? p.home : p.away);
-      return { f, team, opp, pick: `${team} win`, pct, mkt: Math.max(0, pct - edge), edge };
+// Upcoming matches where our number is furthest from the bookmakers' average, one side per match.
+function marketGaps(fixtures) {
+  return fixtures
+    .filter((f) => f.probability?.valueEdges)
+    .map((f) => {
+      const v = fixtureView(f);
+      const { probabilities: p, valueEdges: e } = f.probability;
+      const side = Math.abs(e.home) >= Math.abs(e.away) ? 'home' : 'away';
+      const [team, other] = side === 'home' ? [f.homeTeam, f.awayTeam] : [f.awayTeam, f.homeTeam];
+      return { f, state: v.state, team, opponent: other.name, when: v.when, color: v.pal[side].bar, ours: p[side], market: p[side] - e[side], gap: e[side] };
     })
-    .filter(c => c.edge >= 1)
-    .sort((a, b) => b.edge - a.edge)
-    .slice(0, 7);
+    .filter((c) => c.state === 'upcoming' && Math.abs(c.gap) >= 0.5)
+    .sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap))
+    .slice(0, 5);
 }
 
-/**
- * AIInsightsPanel — Right panel showing AI analysis.
- * Clean hierarchy: risk → verdict → pick → insights → chat.
- * Shows a proper empty state when no fixture is selected.
- */
-export function AIInsightsPanel({ fixture, analysis, isLoading, fixtures = [], onSelect }) {
-  const [chatInput, setChatInput] = useState('');
-  const [chatHistory, setChatHistory] = useState([]);
-  const aiChat = useAIChat();
+/** Right column: the table around the open match, or where we differ from the bookmakers. */
+export function AIInsightsPanel({ fixture, fixtures = [], onSelect, onSelectTeam }) {
+  if (fixture) return <Standing fixture={fixture} onSelectTeam={onSelectTeam} />;
+  return <Gaps fixtures={fixtures} onSelect={onSelect} />;
+}
 
-  const ai = analysis?.ai || null;
-  const prob = analysis?.probability || null;
-  const home = fixture?.homeTeam?.name || 'Home';
-  const away = fixture?.awayTeam?.name || 'Away';
-
-  const handleSendChat = async () => {
-    if (!chatInput.trim()) return;
-    const userMsg = chatInput.trim();
-    setChatInput('');
-    setChatHistory(prev => [...prev, { role: 'user', content: userMsg }]);
-    const reply = await aiChat.mutateAsync({
-      message: userMsg,
-      context: { fixture, markets: prob },
-      history: chatHistory.slice(-6),
-    }).catch(() => 'Unable to process right now.');
-    setChatHistory(prev => [...prev, { role: 'assistant', content: reply }]);
-  };
-
-  // ─── Empty state → "Today's Edge": the design's ranked value calls ──
-  if (!fixture) {
-    const calls = buildEdgeCalls(fixtures);
-
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-        <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-subtle)' }}>
-          <h3 style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 7 }}>
-            <Zap size={15} style={{ color: 'var(--accent)' }} /> Today's Edge
-          </h3>
-          <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3, lineHeight: 1.5 }}>Our model's strongest calls — ranked by value vs the bookies. Tap any for the breakdown.</p>
-        </div>
-        <div style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 9 }}>
-          {calls.length === 0 && (
-            <div style={{ fontSize: 12, color: 'var(--text-tertiary)', textAlign: 'center', padding: '40px 0' }}>No value edges to surface right now.</div>
-          )}
-          {calls.length > 0 && <FeaturedCall c={calls[0]} onClick={() => onSelect?.(calls[0].f)} />}
-          {calls.slice(1).map((c, i) => <EdgeRow key={c.f.id} n={i + 2} c={c} onClick={() => onSelect?.(c.f)} />)}
-        </div>
-      </div>
-    );
-  }
-
+function Gaps({ fixtures, onSelect }) {
+  const gaps = useMemo(() => marketGaps(fixtures), [fixtures]);
+  const { data } = usePerformance();
+  const test = data?.backtest?.higherThanMarket;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      {/* Header */}
-      <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-subtle)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div style={{
-            width: 28, height: 28, borderRadius: 'var(--radius-sm)',
-            background: 'var(--accent-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            <Zap size={14} style={{ color: 'var(--accent)' }} />
-          </div>
-          <div>
-            <h3 style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>The Edge</h3>
-            <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>{home} vs {away}</p>
-          </div>
-        </div>
-      </div>
+    <section style={{ padding: 16 }}>
+      <RailHead title="Against the bookmakers">
+        Our chance next to the bookmakers' average. A gap means we disagree with them.
+        {test && ` Don't bet on it: backing every result we rated higher than they did lost ${Math.abs(test.returnPct).toFixed(1)}% of the money staked across ${data.backtest.matches.toLocaleString('en-GB')} past matches.`}
+      </RailHead>
+      {gaps.length > 0
+        ? <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>{gaps.map((c) => <GapRow key={c.f.id} c={c} onClick={() => onSelect?.(c.f)} />)}</div>
+        : <p style={{ fontSize: 12.5, color: 'var(--text-tertiary)', lineHeight: 1.55 }}>Nothing to compare yet. Bookmakers' odds usually reach us a few days before kickoff.</p>}
+    </section>
+  );
+}
 
-      {/* Content */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: 16 }}>
-        {/* Content-shaped loading skeleton — mirrors the actual panel structure */}
-        {isLoading && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {/* Risk / verdict block */}
-            <div className="skeleton" style={{ height: 72, borderRadius: 'var(--radius-md)' }} />
-            {/* Pick card */}
-            <div className="skeleton" style={{ height: 56, borderRadius: 'var(--radius-md)' }} />
-            {/* Reasoning lines */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div className="skeleton" style={{ height: 12, width: '90%', borderRadius: 4 }} />
-              <div className="skeleton" style={{ height: 12, width: '75%', borderRadius: 4 }} />
-              <div className="skeleton" style={{ height: 12, width: '82%', borderRadius: 4 }} />
-            </div>
-            {/* Probability indicators */}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <div className="skeleton" style={{ height: 44, flex: 1, borderRadius: 'var(--radius-md)' }} />
-              <div className="skeleton" style={{ height: 44, flex: 1, borderRadius: 'var(--radius-md)' }} />
-              <div className="skeleton" style={{ height: 44, flex: 1, borderRadius: 'var(--radius-md)' }} />
-            </div>
-            <p style={{ fontSize: 10, color: 'var(--text-muted)', textAlign: 'center', fontFamily: 'var(--font-mono)', letterSpacing: '0.04em' }}>
-              Analysing match…
-            </p>
-          </div>
-        )}
-
-        {!isLoading && ai && (
-          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {/* Risk Badge */}
-            {prob?.riskLevel && (
-              <div className={prob.riskLevel === 'LOW' ? 'risk-low' : prob.riskLevel === 'MEDIUM' ? 'risk-medium' : 'risk-high'}
-                style={{ borderRadius: 'var(--radius-md)', padding: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{
-                    width: 8, height: 8, borderRadius: '50%', flexShrink: 0,
-                    background: prob.riskLevel === 'LOW' ? 'var(--success)' : prob.riskLevel === 'MEDIUM' ? 'var(--warning)' : 'var(--danger)',
-                  }} />
-                  <div>
-                    <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.04em' }}>{prob.riskLevel} RISK</div>
-                    {ai.confidence && (
-                      <div style={{ fontSize: 10, opacity: 0.6 }}>{ai.confidence}% confidence</div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Verdict */}
-            {ai.verdict && (
-              <div className="card-raised" style={{ padding: 12 }}>
-                <div className="section-title" style={{ marginBottom: 8 }}>Verdict</div>
-                <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>{ai.verdict}</p>
-                <div style={{ marginTop: 8, display: 'flex', justifyContent: 'flex-end' }}>
-                  <QEDMark />
-                </div>
-              </div>
-            )}
-
-            {/* Match Pattern */}
-            {ai.matchPattern && (
-              <div style={{
-                display: 'flex', alignItems: 'center', gap: 8,
-                padding: '8px 12px', borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-raised)', border: '1px solid var(--border-subtle)',
-              }}>
-                <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--margin-ochre)', flexShrink: 0 }} />
-                <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500 }}>{ai.matchPattern}</span>
-              </div>
-            )}
-
-            {/* Recommended Pick */}
-            {ai.recommendedPick && ai.recommendedPick !== 'N/A' && (
-              <div style={{
-                padding: 12, borderRadius: 'var(--radius-md)',
-                background: 'var(--accent-muted)', border: '1px solid rgba(192,57,43,0.15)',
-              }}>
-                <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--accent)', letterSpacing: '0.06em', marginBottom: 4 }}>BEST PICK</div>
-                <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--accent)' }}>{ai.recommendedPick}</div>
-                {prob?.bestPick && (
-                  <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 2 }}>{prob.bestPick.probability}% probability</div>
-                )}
-              </div>
-            )}
-
-            {/* Key Insights */}
-            {ai.keyInsights && ai.keyInsights.length > 0 && (
-              <div>
-                <div className="section-title" style={{ marginBottom: 8 }}>Key Insights</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {ai.keyInsights.map((insight, i) => (
-                    <div key={i} className="insight-card" style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                      <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--accent)', marginTop: 2, flexShrink: 0, width: 14 }}>{i + 1}</span>
-                      <span style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{insight}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Tactical Outlook */}
-            {ai.tacticalExpectation && (
-              <div className="card-raised" style={{ padding: 12 }}>
-                <div className="section-title" style={{ marginBottom: 8 }}>Tactical Outlook</div>
-                <p style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.5 }}>{ai.tacticalExpectation}</p>
-              </div>
-            )}
-
-            {/* Risk Reasoning */}
-            {ai.riskReasoning && (
-              <div className="card-raised" style={{ padding: 12 }}>
-                <div className="section-title" style={{ marginBottom: 8, color: 'var(--warning)' }}>Risk Note</div>
-                <p style={{ fontSize: 12, color: 'var(--text-tertiary)', lineHeight: 1.5 }}>{ai.riskReasoning}</p>
-              </div>
-            )}
-
-            {/* Low Risk Markets */}
-            {prob?.lowRiskMarkets && prob.lowRiskMarkets.length > 0 && (
-              <div>
-                <div className="section-title" style={{ marginBottom: 8, color: 'var(--success)' }}>Low Risk Opportunities</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  {prob.lowRiskMarkets.slice(0, 4).map((m, i) => (
-                    <div key={i} style={{
-                      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                      padding: '6px 12px', borderRadius: 'var(--radius-sm)',
-                      background: 'var(--success-muted)', border: '1px solid rgba(34,197,94,0.10)',
-                    }}>
-                      <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{m.name}</span>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--success)' }}>{m.probability}%</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </motion.div>
-        )}
-
-        {/* Fallback */}
-        {!isLoading && !ai && fixture && (
-          <div style={{ textAlign: 'center', padding: '32px 0', color: 'var(--text-tertiary)' }}>
-            <div className="skeleton" style={{ height: 64, marginBottom: 12 }} />
-            <div className="skeleton" style={{ height: 48, marginBottom: 12 }} />
-            <div className="skeleton" style={{ height: 48, width: '75%', margin: '0 auto' }} />
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 16 }}>Loading analysis…</div>
-          </div>
-        )}
-
-        {/* Chat History */}
-        {chatHistory.length > 0 && (
-          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12, marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {chatHistory.map((msg, i) => (
-              <div key={i} style={{
-                fontSize: 12, lineHeight: 1.5, padding: '8px 12px', borderRadius: 'var(--radius-md)',
-                ...(msg.role === 'user'
-                  ? { background: 'var(--accent-muted)', color: 'var(--accent)', marginLeft: 24 }
-                  : { background: 'var(--bg-raised)', color: 'var(--text-tertiary)', marginRight: 24 }
-                ),
-              }}>
-                {msg.content}
-              </div>
-            ))}
-            {aiChat.isPending && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 8, color: 'var(--text-muted)' }}>
-                <Spinner size={14} />
-                <span style={{ fontSize: 11 }}>Thinking…</span>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Chat Input */}
-      {fixture && (
-        <div style={{ padding: 12, borderTop: '1px solid var(--border-subtle)' }}>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input
-              value={chatInput}
-              onChange={e => setChatInput(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleSendChat()}
-              placeholder="Ask about this match…"
-              style={{
-                flex: 1, background: 'var(--bg-raised)', border: '1px solid var(--border-default)',
-                borderRadius: 'var(--radius-md)', padding: '8px 12px', fontSize: 12,
-                color: 'var(--text-primary)', outline: 'none',
-              }}
-            />
-            <button
-              onClick={handleSendChat}
-              disabled={!chatInput.trim() || aiChat.isPending}
-              style={{
-                padding: '8px 12px', background: 'var(--accent-muted)', color: 'var(--accent)',
-                borderRadius: 'var(--radius-md)', fontSize: 12, fontWeight: 600, border: 'none',
-                cursor: 'pointer', opacity: !chatInput.trim() ? 0.3 : 1,
-              }}
-            >
-              Send
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
+function Standing({ fixture, onSelectTeam }) {
+  const code = fixture.league?.code;
+  const { data } = useLeague(code);
+  if (!data?.table?.length) return null;
+  return (
+    <section style={{ padding: 16 }}>
+      <h3 style={{ ...disp(15, 800), display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}><LeagueMark code={code} size={28} />{fixture.league.name}</h3>
+      <Table rows={data.table} compact marked={[fixture.homeTeam?.id, fixture.awayTeam?.id]} onSelectTeam={onSelectTeam} />
+    </section>
   );
 }

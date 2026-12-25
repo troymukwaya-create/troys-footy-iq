@@ -1,21 +1,15 @@
 import React from 'react';
 
-// Quiet compliance line at the foot of every app view. The landing page had
-// the only 18+/not-advice copy on the site, while the pages actually showing
-// odds had none — required before any affiliate conversation, and basic trust
-// hygiene besides.
+const Out = ({ href, children }) => (
+  <a href={href} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline', textUnderlineOffset: 2 }}>{children}</a>
+);
+
+/** 18+, "not advice" and the data credits, at the foot of every view. */
 export function ComplianceFooter() {
   return (
-    <footer style={{
-      padding: '20px 16px calc(24px + env(safe-area-inset-bottom))',
-      textAlign: 'center', fontSize: 11, lineHeight: 1.6, color: 'var(--text-muted)',
-    }}>
-      Oddyessa is for the love of the game and the numbers behind it — we don’t take bets.
-      <br />
-      Everything here is information, not advice. 18+ · Please gamble responsibly ·{' '}
-      <a href="https://www.begambleaware.org" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-tertiary)', textDecoration: 'underline' }}>
-        BeGambleAware.org
-      </a>
+    <footer style={{ padding: '28px 20px calc(28px + env(safe-area-inset-bottom))', textAlign: 'center', fontSize: 12, lineHeight: 1.7, color: 'var(--text-tertiary)' }}>
+      <p>We don't take bets. Everything here is information, not advice. 18+, please gamble responsibly: <Out href="https://www.begambleaware.org">BeGambleAware.org</Out></p>
+      <p>Football data provided by the <Out href="https://www.football-data.org">Football-Data.org</Out> API. Past results and odds from <Out href="https://www.football-data.co.uk">Football-Data.co.uk</Out>.</p>
     </footer>
   );
 }

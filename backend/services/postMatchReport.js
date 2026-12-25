@@ -6,8 +6,6 @@
 // hits — the verdict object reports both and the UI must show both.
 
 import { safeQuery, isDbAvailable } from '../db/index.js';
-import { getLockedWcPredictionsMap } from './wcDisplayPrediction.js';
-import api from './apisports.js';
 import { buildStory, polishStory } from './matchNarrative.js';
 import { gradeOutcome, gradeScoreline, gradeMatch, outcomeBlurb } from '../engine/grading.js';
 import { deciderOf } from './resultService.js';
@@ -32,12 +30,11 @@ function brierFor(probabilities, actual) {
 }
 
 /**
- * Build the full post-match analysis payload for a finished apf_ fixture.
- * Always returns at least { status, result }; when a locked prediction
- * exists it adds the pre-match probability object (the same shape the
- * pre-match page rendered), a verdict, and the actual match statistics.
+ * Build the post-match payload for a finished match from services/matchStore.js.
+ * Always returns at least { status, result }; when the match has a recorded
+ * prediction it adds that prediction and a verdict on it.
  */
-export async function buildPostMatchReport(match, matchId) {
+export async function buildPostMatchReport(match) {
   const result = { home: match.score?.home ?? null, away: match.score?.away ?? null };
   // Markets and the public Brier settle on the 90-minute score.
   const ft = {
@@ -59,17 +56,11 @@ export async function buildPostMatchReport(match, matchId) {
     finalScore: result,                            // includes extra time
   };
 
-  const [lockedMap, matchStats, events] = await Promise.all([
-    getLockedWcPredictionsMap([matchId]).catch(() => new Map()),
-    api.getFixtureStats(matchId).catch(() => null),
-    api.getFixtureEvents(matchId).catch(() => []),
-  ]);
-  const locked = lockedMap.get(String(matchId)) || null;
+  const locked = match.probability;
 
-  if (!locked || ft.home == null || ft.away == null) {
-    // No locked call for this match (finished friendly pre-lock-job,
-    // historical fixture…) — final score + real stats, no fake verdict.
-    return { status: 'FINISHED', result, matchStats };
+  if (!locked || match.awarded || ft.home == null || ft.away == null) {
+    // Nothing on record before kickoff, or decided off the pitch: no verdict.
+    return { status: 'FINISHED', result, decided };
   }
 
   const p = locked.probabilities;
@@ -116,13 +107,13 @@ export async function buildPostMatchReport(match, matchId) {
     });
   }
 
-  // Is this match in the public ledger yet? (result ingest runs every 2h)
+  // Is this match in the public ledger yet?
   let scoredRow = null;
   if (isDbAvailable()) {
     const r = await safeQuery(
       `SELECT brier_score, prediction_correct FROM model_performance
         WHERE match_external_id = $1 ORDER BY created_at DESC LIMIT 1`,
-      [String(matchId)]
+      [match.id]
     );
     scoredRow = r?.rows?.[0] || null;
   }
@@ -150,13 +141,13 @@ export async function buildPostMatchReport(match, matchId) {
   try {
     const built = buildStory({
       homeName, awayName, ft,
-      predictedOutcome, predictedProb, outcomeCorrect, scoreline, events,
+      predictedOutcome, predictedProb, outcomeCorrect, scoreline,
     });
     const pickName = predictedOutcome === 'HOME' ? homeName : predictedOutcome === 'AWAY' ? awayName : 'a draw';
     let text = await polishStory(
       built,
       { homeName, awayName, ft, pickName, pct: `${Math.round(predictedProb)}%`, outcomeCorrect },
-      `${matchId}:${ft.home}-${ft.away}`,
+      `${match.id}:${ft.home}-${ft.away}`,
     );
     // Decider sentence appended AFTER polish — deterministic, so the pens/ET
     // fact can never be dropped or reworded into something wrong.
@@ -200,7 +191,6 @@ export async function buildPostMatchReport(match, matchId) {
       lockedAt: locked.lockedAt || null,
       model: locked.model || null,
     },
-    matchStats,
   };
 }
 

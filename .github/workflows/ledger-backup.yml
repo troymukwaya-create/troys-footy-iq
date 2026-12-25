@@ -1,0 +1,43 @@
+# Saves every recorded prediction to the ledger branch once a day, before the
+# first kickoff. A lost database can then never take the record with it, and the
+# commit dates show that predictions were made before the matches.
+name: ledger-backup
+on:
+  schedule:
+    - cron: '20 7 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ledger
+      - name: Refresh the site's data
+        # Vercel does this every half hour (vercel.json). This is the spare.
+        run: curl -fsS --max-time 120 https://oddyessa.com/api/sync || echo "Refresh failed, saving the record as it is."
+      - name: Download the record
+        run: |
+          curl -fsS --retry 5 --retry-delay 20 --retry-all-errors https://oddyessa.com/api/results/ledger.csv -o new.csv
+          # Never replace the record with a shorter one.
+          if [ -f ledger.csv ] && [ "$(wc -l < new.csv)" -lt "$(wc -l < ledger.csv)" ]; then
+            echo "The site returned fewer predictions than are saved here."
+            exit 1
+          fi
+          mv new.csv ledger.csv
+      - name: Save it
+        run: |
+          git add ledger.csv
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Record of $(date -u +%F)"
+          git push
+      - name: Stay switched on through the summer break
+        # GitHub stops schedules after 60 days without commits.
+        run: gh workflow enable ledger-backup.yml --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

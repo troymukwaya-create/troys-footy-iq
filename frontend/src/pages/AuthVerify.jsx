@@ -22,7 +22,7 @@ export default function AuthVerify() {
           <div style={{ color: 'rgba(255,255,255,0.6)', fontSize: 15 }}>Signing you in…</div>
         ) : (
           <>
-            <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>That link didn’t work</div>
+            <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>That link didn't work</div>
             <div style={{ color: 'rgba(255,255,255,0.55)', fontSize: 14, marginBottom: 18 }}>It may have expired or already been used. Try signing in again.</div>
             <a href="/" style={{ color: '#C0392B', fontWeight: 600, textDecoration: 'none' }}>Back to Oddyessa →</a>
           </>

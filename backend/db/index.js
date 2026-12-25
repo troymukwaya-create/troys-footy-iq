@@ -1,6 +1,7 @@
 import pkg from 'pg';
 const { Pool } = pkg;
 import fs from 'fs';
+import { createHash } from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -19,6 +20,18 @@ const pool = new Pool({
   }),
 });
 
+// Neon closes idle connections when it goes to sleep. Without a listener that
+// error event would take the whole process down.
+pool.on('error', (err) => console.warn('[DB] Idle connection lost:', err.message));
+
+// A serverless instance can wake up holding connections that died while it was
+// paused. That says nothing about the query, so give it one fresh connection.
+const DEAD_CONNECTION = /connection terminated|connection error|not queryable|ECONNRESET|EPIPE/i;
+const run = (text, params) => pool.query(text, params).catch((err) => {
+  if (!DEAD_CONNECTION.test(err.message)) throw err;
+  return pool.query(text, params);
+});
+
 // ─── DB Availability Tracking ───────────────────────────────────────
 let dbAvailable = false;
 let dbLastError = null;     // last connection error message — surfaced on /health
@@ -33,16 +46,25 @@ export function isDbAvailable() { return dbAvailable; }
 /** Last DB connection error, or null when healthy. Surfaced on /health for remote diagnosis. */
 export function getDbError() { return dbLastError; }
 
-// One connection attempt: connect, run the idempotent schema, release.
+// One connection attempt: connect, apply schema.sql if it changed, release.
+// The file takes exclusive locks on every table, so running it on each cold start
+// would fight with the sync job. The advisory lock keeps two instances apart.
 async function connectOnce() {
   const client = await pool.connect();
   try {
     const schemaPath = path.join(__dirname, 'schema.sql');
-    if (fs.existsSync(schemaPath)) {
-      await client.query(fs.readFileSync(schemaPath, 'utf-8'));
-    } else {
+    if (!fs.existsSync(schemaPath)) {
       console.warn('⚠️  schema.sql not found at', schemaPath);
+      return;
     }
+    const schema = fs.readFileSync(schemaPath, 'utf-8');
+    const version = createHash('sha1').update(schema).digest('hex');
+    const applied = await client.query(`SELECT value FROM engine_settings WHERE key = 'schema'`).catch(() => null);
+    if (applied?.rows[0]?.value === version) return;
+    await client.query('SELECT pg_advisory_xact_lock(20261224);\n' + schema);
+    await client.query(
+      `INSERT INTO engine_settings (key, value) VALUES ('schema', to_jsonb($1::text))
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`, [version]);
   } finally {
     client.release();
   }
@@ -101,7 +123,7 @@ export const query = async (text, params) => {
   }
   _queryCount++;
   const start = Date.now();
-  const result = await pool.query(text, params);
+  const result = await run(text, params);
   const elapsed = Date.now() - start;
   if (elapsed > 500) {
     _slowQueryCount++;
@@ -115,7 +137,7 @@ export const query = async (text, params) => {
 export async function safeQuery(text, params) {
   try {
     if (!dbAvailable) return null;
-    return await pool.query(text, params);
+    return await run(text, params);
   } catch (err) {
     console.error('[DB] Safe query failed:', err.message);
     return null;

@@ -35,7 +35,6 @@ const TEAM = (side, names = {}) =>
   : side === 'AWAY' ? (names.away || 'the away side')
   : 'a draw';
 
-const r2 = (v) => Math.round(v * 1000) / 1000;
 const norm = (v) => {
   const n = Number(v);
   if (!Number.isFinite(n)) return 0;
@@ -64,7 +63,10 @@ export function gradeOutcome({ probHome, probDraw, probAway, actualResult }) {
   else if (pActual >= OUTCOME_THRESHOLDS.against) g = OUTCOME_GRADES.AGAINST;
   else g = OUTCOME_GRADES.MISSED;
 
-  return { ...g, pActual: r2(pActual), rank, topPick, actual };
+  // Shown as a whole percent, rounded like the cards (chances() in fixture/oddData.js).
+  const whole = (v) => Math.round(+(v * 100).toFixed(4)); // 0.565 * 100 is 56.49999999999999
+  const shown = actual === 'DRAW' ? 100 - whole(p.HOME) - whole(p.AWAY) : whole(pActual);
+  return { ...g, pActual: shown / 100, rank, topPick, actual };
 }
 
 /**
@@ -76,13 +78,13 @@ export function outcomeBlurb(grade, names = {}) {
   const landed = TEAM(grade.actual, names);
   switch (grade.tier) {
     case 'ON_READ':
-      return `Our top outcome landed — ${TEAM(grade.topPick, names)} at ${pct}.`;
+      return `${cap(landed)} at ${pct} was our likeliest result.`;
     case 'IN_RANGE':
-      return `Our lean missed, but ${landed} was inside the range — we priced it at ${pct}.`;
+      return `It wasn't our pick, but we gave ${landed} ${pct}.`;
     case 'AGAINST':
-      return `${cap(landed)} was possible at ${pct}, but we under-weighted it.`;
+      return `It wasn't our pick, and we gave ${landed} only ${pct}.`;
     case 'MISSED':
-      return `A genuine miss — we gave ${landed} only ${pct}.`;
+      return `We gave ${landed} only ${pct}.`;
     default:
       return '';
   }
@@ -120,23 +122,23 @@ export function gradeMatch({ outcome, scoreline }) {
     case 'ON_READ':
       stampText = exact ? 'SETTLED · EXACT' : 'SETTLED · CALLED';
       tone = exact ? 'gold' : 'green';
-      headline = exact ? 'Called it — exact score.' : 'Called it.';
+      headline = exact ? 'Called it, with the exact score.' : 'Called it.';
       break;
     case 'IN_RANGE':
       stampText = exact ? 'SETTLED · IN RANGE · EXACT SCORE' : 'SETTLED · IN RANGE';
       tone = exact ? 'gold' : 'steel';
-      headline = exact ? 'Lean broke, scoreline nailed.' : 'Inside our range.';
+      headline = exact ? 'Wrong result, right score.' : 'Not called.';
       break;
     case 'AGAINST':
       stampText = exact ? 'SETTLED · SPLIT' : 'SETTLED · AGAINST READ';
       tone = exact ? 'gold' : 'amber';
-      headline = exact ? 'Wrong lean, right score.' : 'Against the read.';
+      headline = exact ? 'Wrong result, right score.' : 'Not called.';
       break;
     case 'MISSED':
     default:
       stampText = 'SETTLED · MISSED';
       tone = 'red';
-      headline = 'A genuine miss. Printed anyway.';
+      headline = 'We missed this one.';
       break;
   }
   return { stampText, stampMiss: tier === 'MISSED', tone, headline, exactScore: exact };

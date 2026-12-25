@@ -12,7 +12,7 @@
 import { Router } from 'express';
 import { safeQuery, isDbAvailable } from '../db/index.js';
 import { requireAuth } from '../services/adminAuth.js';
-import { ingestResults } from '../services/resultService.js';
+import { syncLeagues } from '../jobs/leagueSync.js';
 import { dispatchWorkflow, ALLOWED_WORKFLOWS } from '../services/githubDispatch.js';
 
 const router = Router();
@@ -225,12 +225,10 @@ router.post('/dispatch-workflow', async (req, res) => {
   } catch (err) { res.status(500).json({ error: true, message: err.message }); }
 });
 
-// ─── POST /rescore — run result ingestion now ────────────────────────
+// ─── POST /rescore — fetch new scores and grade them now ─────────────
 router.post('/rescore', async (req, res) => {
   try {
-    const days = Math.min(7, parseInt(req.body?.days) || 2);
-    const out = await ingestResults(days);
-    res.json({ error: false, data: out || { ok: true } });
+    res.json({ error: false, data: await syncLeagues() });
   } catch (err) { res.status(500).json({ error: true, message: err.message }); }
 });
 

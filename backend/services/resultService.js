@@ -3,12 +3,11 @@
 // fills in prediction.actual_result, and computes per-match metrics.
 // This is the core feedback loop that enables continuous model evaluation.
 
-import { query, safeQuery, isDbAvailable } from '../db/index.js';
+import { safeQuery, isDbAvailable, getClient } from '../db/index.js';
 import * as fd from './footballdata.js';
 import apisports from './apisports.js';
 import { gradeRow } from '../engine/grading.js';
-
-const MODEL_VERSION = 'hybrid-dc-v2';
+import { LOCKED_MODEL_VERSIONS } from './wcDisplayPrediction.js';
 
 /**
  * The 1X2 outcome a prediction is scored against — ALWAYS the 90-minute
@@ -19,7 +18,7 @@ const MODEL_VERSION = 'hybrid-dc-v2';
  * score only for fixtures ingested before the ft_* columns existed.
  * P(advance) is a SEPARATE market (features.advance) and never scored here.
  *
- * Mirrors the SQL CASE in ingestResults — exported so the contract is tested.
+ * Mirrors the SQL CASE in gradeFinished — exported so the contract is tested.
  */
 export function outcome90(ftHome, ftAway, finalHome = null, finalAway = null) {
   const h = ftHome != null ? Number(ftHome) : (finalHome != null ? Number(finalHome) : null);
@@ -65,10 +64,7 @@ export function deciderOf(match) {
  * Pipeline:
  *   1. Fetch finished matches from football-data.org (last N days)
  *   2. Upsert final scores into fixtures table
- *   3. Fill predictions.actual_result for matched predictions
- *   4. Compute per-match metrics (log loss, brier, correctness)
- *   5. Store in model_performance table
- *   6. Aggregate into model_runs summary
+ *   3. Grade the predictions (gradeFinished)
  *
  * @param {number} lookbackDays - How many days back to check (default 3)
  * @returns {Object} { updated, evaluated, metrics }
@@ -155,124 +151,83 @@ export async function ingestResults(lookbackDays = 3) {
   }
   console.log(`[RESULTS] Updated ${updated} fixture scores.`);
 
-  // ─── Step 3: Fill predictions.actual_result ───────────────────
-  // Scored on the 90-minute result (ft_*), falling back to the final score
-  // for fixtures ingested before the ft columns existed.
-  const evalResult = await safeQuery(`
-    UPDATE predictions p
-    SET actual_result = CASE
-      WHEN COALESCE(f.ft_home_goals, f.home_goals) > COALESCE(f.ft_away_goals, f.away_goals) THEN 'HOME'
-      WHEN COALESCE(f.ft_home_goals, f.home_goals) = COALESCE(f.ft_away_goals, f.away_goals) THEN 'DRAW'
-      ELSE 'AWAY'
-    END,
-    evaluated_at = NOW()
-    FROM fixtures f
-    WHERE p.fixture_id = f.id
-      AND p.actual_result IS NULL
-      AND f.status = 'FINISHED'
-      AND f.home_goals IS NOT NULL
-      AND f.away_goals IS NOT NULL
-    RETURNING p.id, p.match_external_id, p.fixture_id,
-      p.prob_home, p.prob_draw, p.prob_away,
-      p.odds_home, p.odds_draw, p.odds_away,
-      p.value_edge_home, p.value_edge_draw, p.value_edge_away,
-      p.actual_result, p.home_team, p.away_team, p.model_version
-  `);
+  // ─── Steps 3-6: grade ─────────────────────────────────────────
+  const graded = await gradeFinished();
+  const marketEvaluated = await evaluateMarketPredictions();
+  return { updated, ...graded, marketEvaluated };
+}
 
-  const allEvaluated = evalResult?.rows || [];
-  // Fan-brain shadow rows DID get actual_result above (the shadow ledger reads
-  // predictions directly), but they MUST NOT enter model_performance/model_runs
-  // — the PUBLIC Brier aggregates that table with no model filter, so a shadow
-  // track would corrupt the published honesty number. Keep them out here, at the
-  // single choke point, so every current and future public surface stays clean.
-  const newlyEvaluated = allEvaluated.filter(r => !/-shadow$/i.test(r.model_version || ''));
-  const shadowExcluded = allEvaluated.length - newlyEvaluated.length;
-  console.log(`[RESULTS] Evaluated ${newlyEvaluated.length} predictions${shadowExcluded ? ` (+${shadowExcluded} shadow rows scored privately, kept out of public metrics)` : ''}.`);
+/**
+ * Grade every finished match that has a prediction: fill actual_result, store
+ * the per-match scores and one summary row per model. All of it or none of it,
+ * so a run that dies halfway cannot drop a match from the public record.
+ *
+ * Safe to run any number of times. A corrected score is graded again; a match
+ * decided off the pitch is not graded; a prediction stored after kickoff never
+ * counts.
+ */
+export async function gradeFinished() {
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(`
+      UPDATE predictions p SET actual_result = r.outcome, evaluated_at = NOW()
+      FROM (
+        SELECT id, match_date,
+               CASE SIGN(COALESCE(ft_home_goals, home_goals) - COALESCE(ft_away_goals, away_goals))
+                 WHEN 1 THEN 'HOME' WHEN 0 THEN 'DRAW' WHEN -1 THEN 'AWAY' END AS outcome
+        FROM fixtures
+        WHERE status = 'FINISHED' AND decided_by IS DISTINCT FROM 'AWD'
+      ) r
+      WHERE p.fixture_id = r.id AND r.outcome IS NOT NULL
+        AND p.actual_result IS DISTINCT FROM r.outcome
+        AND p.created_at < r.match_date
+      RETURNING p.*`);
 
-  if (newlyEvaluated.length === 0) {
-    return { updated, evaluated: 0, shadowEvaluated: shadowExcluded };
+    // Every public number reads model_performance, so only the models the site
+    // stands behind go in. Shadow and retired models keep their actual_result.
+    const scored = rows.filter(p => LOCKED_MODEL_VERSIONS.includes(p.model_version)).map(p => ({ p, m: computeMatchMetrics(p) }));
+    const summary = [];
+    if (scored.length) {
+      await client.query('DELETE FROM model_performance WHERE prediction_id = ANY($1)', [scored.map(({ p }) => p.id)]);
+      await client.query(`
+        INSERT INTO model_performance (prediction_id, match_external_id, fixture_id,
+          log_loss, brier_score, prediction_correct, predicted_outcome, actual_outcome,
+          prob_home, prob_draw, prob_away, odds_home, odds_draw, odds_away,
+          value_edge_home, value_edge_draw, value_edge_away)
+        SELECT p.id, p.match_external_id, p.fixture_id,
+          m."logLoss", m."brierScore", m.correct, m.predicted, m.actual,
+          p.prob_home, p.prob_draw, p.prob_away, p.odds_home, p.odds_draw, p.odds_away,
+          p.value_edge_home, p.value_edge_draw, p.value_edge_away
+        FROM jsonb_to_recordset($1::jsonb) AS m(id int, "logLoss" float, "brierScore" float, correct boolean, predicted text, actual text)
+        JOIN predictions p ON p.id = m.id`,
+      [JSON.stringify(scored.map(({ p, m }) => ({ id: p.id, ...m })))]);
+
+      for (const [version, group] of Map.groupBy(scored, ({ p }) => p.model_version)) {
+        const n = group.length;
+        const mean = (f) => group.reduce((sum, { m }) => sum + f(m), 0) / n;
+        const run = {
+          model: version, evaluated: n,
+          accuracy: parseFloat((100 * mean(m => m.correct)).toFixed(1)),
+          avgBrierScore: parseFloat(mean(m => m.brierScore).toFixed(4)),
+          avgLogLoss: parseFloat(mean(m => m.logLoss).toFixed(4)),
+        };
+        await client.query(
+          `INSERT INTO model_runs (model_version, run_type, matches_evaluated, accuracy, brier_score, log_loss, details)
+           VALUES ($1, 'result_ingest', $2, $3, $4, $5, $6)`,
+          [version, n, run.accuracy, run.avgBrierScore, run.avgLogLoss, JSON.stringify(run)]);
+        summary.push(run);
+      }
+    }
+    await client.query('COMMIT');
+    if (rows.length) console.log('[RESULTS] Graded', JSON.stringify(summary), `(+${rows.length - scored.length} private)`);
+    return { evaluated: scored.length, shadowEvaluated: rows.length - scored.length, metrics: summary };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
   }
-
-  // ─── Step 4: Compute per-match metrics ────────────────────────
-  let totalBrier = 0;
-  let totalLogLoss = 0;
-  let correct = 0;
-  const perfRows = [];
-
-  for (const pred of newlyEvaluated) {
-    const metrics = computeMatchMetrics(pred);
-    if (!metrics) continue;
-
-    totalBrier += metrics.brierScore;
-    totalLogLoss += metrics.logLoss;
-    if (metrics.correct) correct++;
-
-    perfRows.push({
-      predictionId: pred.id,
-      matchExternalId: pred.match_external_id,
-      fixtureId: pred.fixture_id,
-      ...metrics,
-      probHome: pred.prob_home,
-      probDraw: pred.prob_draw,
-      probAway: pred.prob_away,
-      oddsHome: pred.odds_home,
-      oddsDraw: pred.odds_draw,
-      oddsAway: pred.odds_away,
-      valueEdgeHome: pred.value_edge_home,
-      valueEdgeDraw: pred.value_edge_draw,
-      valueEdgeAway: pred.value_edge_away,
-    });
-  }
-
-  // ─── Step 5: Store in model_performance ───────────────────────
-  for (const row of perfRows) {
-    await safeQuery(
-      `INSERT INTO model_performance (
-        prediction_id, match_external_id, fixture_id,
-        log_loss, brier_score, prediction_correct,
-        predicted_outcome, actual_outcome,
-        prob_home, prob_draw, prob_away,
-        odds_home, odds_draw, odds_away,
-        value_edge_home, value_edge_draw, value_edge_away
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
-      ON CONFLICT DO NOTHING`,
-      [
-        row.predictionId, row.matchExternalId, row.fixtureId,
-        row.logLoss, row.brierScore, row.correct,
-        row.predicted, row.actual,
-        row.probHome, row.probDraw, row.probAway,
-        row.oddsHome, row.oddsDraw, row.oddsAway,
-        row.valueEdgeHome, row.valueEdgeDraw, row.valueEdgeAway,
-      ]
-    );
-  }
-
-  // ─── Step 6: Store model_runs summary ─────────────────────────
-  const n = perfRows.length;
-  if (n > 0) {
-    const metrics = {
-      evaluated: n,
-      accuracy: parseFloat(((correct / n) * 100).toFixed(1)),
-      avgBrierScore: parseFloat((totalBrier / n).toFixed(4)),
-      avgLogLoss: parseFloat((totalLogLoss / n).toFixed(4)),
-    };
-
-    await safeQuery(
-      `INSERT INTO model_runs (model_version, run_type, matches_evaluated, accuracy, brier_score, log_loss, details)
-       VALUES ($1, 'result_ingest', $2, $3, $4, $5, $6)`,
-      [MODEL_VERSION, n, metrics.accuracy, metrics.avgBrierScore, metrics.avgLogLoss, JSON.stringify(metrics)]
-    );
-
-    console.log(`[RESULTS] Metrics: accuracy=${metrics.accuracy}%, brier=${metrics.avgBrierScore}, logLoss=${metrics.avgLogLoss}`);
-
-    // ─── Step 7: Evaluate market-level predictions ──────────────
-    const marketEvalCount = await evaluateMarketPredictions();
-    console.log(`[RESULTS] Evaluated ${marketEvalCount} market predictions.`);
-
-    return { updated, evaluated: n, metrics, marketEvaluated: marketEvalCount };
-  }
-
-  return { updated, evaluated: 0 };
 }
 
 /**
@@ -292,14 +247,17 @@ export async function getRecentResults(limit = 20) {
       mp.prob_home, mp.prob_draw, mp.prob_away,
       mp.odds_home, mp.odds_draw, mp.odds_away,
       mp.value_edge_home, mp.value_edge_draw, mp.value_edge_away,
-      p.home_team, p.away_team, p.risk_level, p.model_version,
+      p.home_team, p.away_team, p.risk_level, p.model_version, p.league_code,
+      h.logo_url AS home_crest, a.logo_url AS away_crest, h.tla AS home_tla, a.tla AS away_tla,
       f.home_goals, f.away_goals, f.ft_home_goals, f.ft_away_goals,
       f.decided_by, f.pen_home_goals, f.pen_away_goals, f.decided_winner,
       f.match_date
     FROM model_performance mp
     JOIN predictions p ON mp.prediction_id = p.id
     LEFT JOIN fixtures f ON mp.fixture_id = f.id
-    ORDER BY mp.created_at DESC
+    LEFT JOIN teams h ON h.id = f.home_team_id
+    LEFT JOIN teams a ON a.id = f.away_team_id
+    ORDER BY f.match_date DESC NULLS LAST, mp.id DESC
     LIMIT $1
   `, [limit]);
 
@@ -421,6 +379,7 @@ function evaluateMarketOutcome(marketType, homeGoals, awayGoals) {
 
 export default {
   ingestResults,
+  gradeFinished,
   getRecentResults,
   evaluateMarketPredictions,
 };

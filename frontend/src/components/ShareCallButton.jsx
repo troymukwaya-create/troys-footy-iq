@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Share2, Check } from 'lucide-react';
+import { chances } from './fixture/oddData.js';
 
 // "Share this call" — distribution is the bottleneck, and a shared link is
 // the channel. Builds a plain-text summary of the model's call + the deep
@@ -13,27 +14,18 @@ export function ShareCallButton({ fixture, prob }) {
   const url = `${window.location.origin}/?match=${encodeURIComponent(fixture.id)}`;
 
   const buildText = () => {
-    const p = prob?.probabilities;
-    if (p?.home != null) {
-      const entries = [
-        { label: `${home} win`, value: p.home, edge: prob?.valueEdges?.home },
-        { label: 'Draw', value: p.draw, edge: prob?.valueEdges?.draw },
-        { label: `${away} win`, value: p.away, edge: prob?.valueEdges?.away },
-      ].sort((a, b) => b.value - a.value);
-      const top = entries[0];
-      const edgeBit = Number.isFinite(top.edge) && top.edge > 1
-        ? ` (+${Math.round(top.edge)}% vs the bookies)`
-        : '';
-      return `Oddyessa read: ${home} v ${away} — ${top.label} at ${Math.round(top.value)}%${edgeBit}. We publish our error rate. ${url}`;
+    if (prob?.probabilities?.home != null) {
+      const p = chances(prob.probabilities);
+      return `${home} v ${away}: ${home} ${p.home}%, draw ${p.draw}%, ${away} ${p.away}%. Oddyessa's prediction, graded in public after the match. ${url}`;
     }
-    return `Oddyessa read: ${home} v ${away} — probabilities, scorelines, and where the bookies are off. ${url}`;
+    return `${home} v ${away} on Oddyessa: ${url}`;
   };
 
   const share = async () => {
     const text = buildText();
     try {
       if (navigator.share) {
-        await navigator.share({ title: `Oddyessa — ${home} v ${away}`, text, url });
+        await navigator.share({ title: `${home} v ${away}`, text, url });
         return;
       }
       await navigator.clipboard.writeText(text);
@@ -45,8 +37,7 @@ export function ShareCallButton({ fixture, prob }) {
   return (
     <button
       onClick={share}
-      aria-label="Share this call"
-      title="Share this call"
+      aria-label="Share this match"
       style={{
         display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0,
         padding: '0 12px', height: 34, borderRadius: 10, cursor: 'pointer',

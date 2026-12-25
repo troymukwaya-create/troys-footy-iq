@@ -1,6 +1,5 @@
 import React from 'react';
-import { T, num, label, VersusHero, ProbViz, RiskPill, VerdictPill, FlagBleedBg } from './fixture/primitives.jsx';
-import { getMatchColor } from '../constants/nationColors.js';
+import { T, num, label, VersusHero, ProbViz, RiskPill, VerdictPill } from './fixture/primitives.jsx';
 import { fixtureView } from './fixture/oddData.js';
 import { scorelineSummary } from '../lib/scoreline.js';
 import OrbitMark from './OrbitMark.jsx';
@@ -17,38 +16,20 @@ import OrbitMark from './OrbitMark.jsx';
  * Approved tweak settings: split-bar probability · max density · nation
  * colours · accent #C0392B · flag-bleed on.
  */
-const TWEAKS = { probViz: 'split', density: 5, colorMode: 'nation', accent: T.accent, flagBg: true };
+const TWEAKS = { probViz: 'split', density: 5, colorMode: 'nation', accent: T.accent };
 
-// Scoreline honesty (unchanged principle): only HEADLINE a specific score when
-// there's a clear favourite — otherwise the game is OPEN and we show the spread
-// of likely scores, so even matchups never assert a copy-paste 1-1.
-function ScorelineCall({ prob }) {
+// Only headline one score when there is a clear favourite, otherwise show the two likeliest.
+function LikelyScore({ prob }) {
   const { confident, score, spread } = scorelineSummary(prob);
-  if (confident) {
-    return (
-      <span style={{ ...num(10.5, 700), color: T.accent, padding: '2px 8px', borderRadius: 6, background: T.accentSoft, border: '1px solid ' + T.accentLine, whiteSpace: 'nowrap' }}>
-        {score} <span style={{ ...label(7.5), color: T.t3 }}>likely</span>
-      </span>
-    );
-  }
-  if (!spread.length) return null;
-  return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-      <span style={{ ...label(7.5), color: T.t4 }}>OPEN</span>
-      <span style={{ display: 'flex', gap: 4 }}>
-        {spread.slice(0, 2).map((s, i) => (
-          <span key={i} style={{ ...num(10, 600), color: T.t2, padding: '2px 6px', borderRadius: 5, background: 'rgba(255,255,255,0.04)', border: '1px solid ' + T.b1 }}>{s.score}</span>
-        ))}
-      </span>
-    </span>
-  );
+  const scores = confident ? [score] : spread.slice(0, 2).map((s) => s.score);
+  return <span title="Likeliest score" style={{ ...num(11, 600), color: T.t2, whiteSpace: 'nowrap' }}>{scores.join(' or ')}</span>;
 }
 
 function Ticket({ v, t, isSelected, fixtureProb }) {
   const accent = t.accent;
-  const stubText = v.state === 'settled' ? 'FULL · TIME'
-    : v.state === 'live' ? (v.minute ? `${v.minute}'  LIVE` : 'LIVE')
-    : (v.kickoff ? `${v.kickoff} KO` : 'KICKOFF');
+  const stubText = v.state === 'settled' ? 'Full time'
+    : v.state === 'live' ? (v.minute ? `Live ${v.minute}'` : 'Live')
+    : v.kickoff;
   // The notch "punches" through to the colour sitting behind the card (the
   // sidebar / panel surface), selling the ticket illusion.
   const notch = 'var(--bg-surface)';
@@ -61,12 +42,10 @@ function Ticket({ v, t, isSelected, fixtureProb }) {
       borderRadius: 12, overflow: 'hidden', isolation: 'isolate',
       boxShadow: isSelected ? `0 0 0 1px ${accent}` : 'none',
     }}>
-      <FlagBleedBg home={v.home} away={v.away} on={t.flagBg} opacity={0.18} />
-
       {/* Oxblood spine */}
       <div style={{ position: 'relative', width: 44, flexShrink: 0, background: `linear-gradient(180deg, ${accent}, ${T.accentDeep})`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between', padding: '12px 0', zIndex: 4 }}>
         <OrbitMark size={16} ring="rgba(255,255,255,0.92)" dot="#ffffff" />
-        <span style={{ ...num(11, 600), color: '#fff', transform: 'rotate(180deg)', writingMode: 'vertical-rl', letterSpacing: '0.14em' }}>{stubText}</span>
+        <span style={{ ...num(11, 600), color: '#fff', transform: 'rotate(180deg)', writingMode: 'vertical-rl', letterSpacing: '0.08em' }}>{stubText}</span>
         <span style={{ width: 14, height: 14 }} />
       </div>
 
@@ -86,8 +65,8 @@ function Ticket({ v, t, isSelected, fixtureProb }) {
           {v.prob && (
             <ProbViz
               prob={v.prob} mode={t.probViz} colorMode={t.colorMode}
-              homeColor={getMatchColor(v.home)} awayColor={getMatchColor(v.away)}
-              density={t.density} score={v.score} state={v.state} accent={accent}
+              homeColor={v.pal.home.bar} awayColor={v.pal.away.bar}
+              density={t.density} score={v.score} state={v.state} accent={accent} names={[v.homeCode, v.awayCode]}
             />
           )}
 
@@ -98,7 +77,7 @@ function Ticket({ v, t, isSelected, fixtureProb }) {
                 ? <RiskPill level={v.risk} small />
                 : <span style={{ ...label(8.5), color: T.t3 }}>{v.state === 'settled' ? 'Full time' : v.kickoff}</span>}
 
-            {v.state !== 'settled' && fixtureProb && <ScorelineCall prob={fixtureProb} />}
+            {v.state !== 'settled' && fixtureProb && <LikelyScore prob={fixtureProb} />}
           </div>
         </div>
       </div>
@@ -121,7 +100,7 @@ export function FixtureCard({ fixture, isSelected, onClick, onMouseEnter }) {
       INVALID_NAMES.has(String(homeName).toLowerCase()) ||
       INVALID_NAMES.has(String(awayName).toLowerCase()) ||
       !hasValidDate) {
-    console.warn('[FixtureCard] ⚠️ Blocked render of invalid fixture:', fixture.id, { homeName, awayName, date: fixture.date });
+    console.warn('[FixtureCard] skipped a match with missing data:', fixture.id, { homeName, awayName, date: fixture.date });
     return (
       <div style={{ padding: '10px 12px', marginBottom: 6, borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', background: 'transparent' }}>
         <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Data unavailable</span>
@@ -133,14 +112,16 @@ export function FixtureCard({ fixture, isSelected, onClick, onMouseEnter }) {
   const v = fixtureView(fixture);
 
   return (
-    <div
+    <button
+      type="button"
       onClick={onClick}
       onMouseEnter={onMouseEnter}
-      className={`match-card ${isSelected ? 'active' : ''}`}
-      style={{ marginBottom: 6, borderRadius: 12, cursor: 'pointer' }}
+      aria-current={isSelected ? 'true' : undefined}
+      className={`match-card match-tile ${isSelected ? 'active' : ''}`}
+      style={{ display: 'block', width: '100%', textAlign: 'left', marginBottom: 8, borderRadius: 12, containIntrinsicSize: 'auto 196px' }}
     >
       <Ticket v={v} t={TWEAKS} isSelected={isSelected} fixtureProb={fixture.probability} />
-    </div>
+    </button>
   );
 }
 

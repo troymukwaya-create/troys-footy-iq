@@ -4,6 +4,8 @@
 // mirror backend/engine/grading.js (22 / 13 thresholds) so a card never
 // disagrees with the ledger or the settled receipt.
 
+import { matchSeam } from '../../constants/nationColors.js';
+
 // 3-letter code for the diagonal-seam crest. National sides use their
 // standard FIFA-ish code; everything else falls back to its first three
 // letters — readable, and never a random palette glitch.
@@ -28,22 +30,26 @@ export function teamCode(name) {
   return (alpha || String(name)).slice(0, 3).toUpperCase();
 }
 
-// Normalise any probability to a 0-100 integer (inputs may be 0-1 or 0-100).
-export function pct(v) {
-  if (v == null) return 0;
-  const n = Number(v);
-  if (!Number.isFinite(n)) return 0;
-  return Math.round(n <= 1 ? n * 100 : n);
+// The three chances as whole numbers that add up to 100: both teams keep their
+// own rounding and the draw takes the leftover point (engine/grading.js does the same).
+export function chances(p) {
+  const home = Math.round(p.home), away = Math.round(p.away);
+  return { home, draw: 100 - home - away, away };
 }
 
-// relative-luminance contrast pick for text over a nation colour
-export function isLight(hex) {
-  let h = String(hex || '').replace('#', '');
-  if (h.length === 3) h = h.replace(/./g, (c) => c + c);
-  const n = parseInt(h.slice(0, 6), 16);
-  if (Number.isNaN(n)) return false;
-  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-  return (r * 299 + g * 587 + b * 114) > 140000;
+// "Today", "Tomorrow", "Yesterday" or "Saturday 26 December" (short: "Sat 26 Dec"), in the visitor's time zone
+export function dayLabel(date, style = 'long') {
+  const midnight = (d) => new Date(d).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(date) - midnight(Date.now())) / 86400000);
+  return { 0: 'Today', 1: 'Tomorrow', [-1]: 'Yesterday' }[days]
+    || new Date(date).toLocaleDateString('en-GB', { weekday: style, day: 'numeric', month: style });
+}
+
+// Matches in the given order, split into [day, matches] groups
+export function byDay(fixtures) {
+  const days = new Map();
+  for (const f of fixtures) days.set(dayLabel(f.date), [...(days.get(dayLabel(f.date)) || []), f]);
+  return [...days];
 }
 
 // model's predicted outcome from the probabilities (expects 0-100)
@@ -67,9 +73,23 @@ export function verdict(prob, score) {
   const actual = resultOutcome(score);
   const pa = prob[actual] || 0; // 0-100
   if (actual === pick) return { tier: 'ON_READ', label: 'Called it', sym: '✓', color: '#22C55E', bg: 'rgba(34,197,94,0.14)' };
-  if (pa >= 22) return { tier: 'IN_RANGE', label: 'In range', sym: '≈', color: '#AAB2C0', bg: 'rgba(138,148,166,0.14)' };
-  if (pa >= 13) return { tier: 'AGAINST', label: 'Against read', sym: '±', color: '#EAB308', bg: 'rgba(234,179,8,0.14)' };
+  if (pa >= 22) return { tier: 'IN_RANGE', label: 'Not called', sym: '≈', color: '#AAB2C0', bg: 'rgba(138,148,166,0.14)' };
+  if (pa >= 13) return { tier: 'AGAINST', label: 'Not called', sym: '±', color: '#EAB308', bg: 'rgba(234,179,8,0.14)' };
   return { tier: 'MISSED', label: 'Missed', sym: '✕', color: '#EF4444', bg: 'rgba(239,68,68,0.14)' };
+}
+
+// One plain sentence about what the numbers say. The bar next to it has the percentages.
+export function matchRead({ prob, home, away, over25 }) {
+  if (!prob) return null;
+  const pick = pickOutcome(prob);
+  const [team, p] = pick === 'away' ? [away, prob.away] : [home, prob.home];
+  const lead = pick === 'draw' ? 'A draw is the likeliest single result'
+    : p >= 65 ? `${team} are strong favourites`
+    : p >= 50 ? `${team} are favourites, but fail to win ${100 - p} times in 100`
+    : p >= 42 ? `${team} are slight favourites`
+    : 'Little between them';
+  const goals = over25 >= 57 ? '. Goals look likely' : over25 != null && over25 <= 43 ? '. Goals look scarce' : '';
+  return lead + goals;
 }
 
 // Map the app's real fixture shape onto the design's state-view (`v`) that the
@@ -81,14 +101,17 @@ export function fixtureView(fixture) {
     : (status === 'FINISHED' || status === 'FT' || status === 'AWARDED') ? 'settled' : 'upcoming';
 
   const p = fixture.probability?.probabilities;
-  const prob = p ? { home: pct(p.home), draw: pct(p.draw), away: pct(p.away) } : null;
+  const prob = p ? chances(p) : null;
 
   const rs = fixture.score;
   const hasScore = rs && rs.home != null && rs.away != null;
   const score = (hasScore && (state === 'live' || state === 'settled')) ? { home: rs.home, away: rs.away } : null;
 
+  // National sides show their flag, clubs their badge.
+  const national = ['WC', 'EC', 'FR'].includes(fixture.league?.code);
+
   const kickoff = fixture.date
-    ? new Date(fixture.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    ? new Date(fixture.date).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
     : '';
 
   return {
@@ -97,30 +120,19 @@ export function fixtureView(fixture) {
     league: fixture.league?.name || '',
     stage: fixture.stage || fixture.league?.round || '',
     kickoff,
+    when: fixture.date ? `${new Date(fixture.date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}, ${kickoff}` : '',
     state,
     prob,
     risk: (fixture.probability?.riskLevel || '').toUpperCase() || null,
+    over25: fixture.probability?.overUnder?.over25,
     score,
     minute: fixture.minute,
     homeForm: fixture.homeTeam?.form || fixture.homeForm || null,
     awayForm: fixture.awayTeam?.form || fixture.awayForm || null,
-    // Club badge URLs (API-Football) — used to fill the seam for non-nation
-    // teams that have no flag; null for nations (they render their flag).
-    homeCrest: fixture.homeTeam?.crest || null,
-    awayCrest: fixture.awayTeam?.crest || null,
+    homeCrest: (!national && fixture.homeTeam?.crest) || null,
+    awayCrest: (!national && fixture.awayTeam?.crest) || null,
+    homeCode: fixture.homeTeam?.tla || teamCode(fixture.homeTeam?.name),
+    awayCode: fixture.awayTeam?.tla || teamCode(fixture.awayTeam?.name),
+    pal: matchSeam(fixture.homeTeam?.name, fixture.awayTeam?.name),
   };
 }
-
-// crude Brier-style number for the settled receipt (lower = better)
-export function brier(prob, score) {
-  const actual = resultOutcome(score);
-  let sum = 0;
-  for (const o of ['home', 'draw', 'away']) {
-    const f = (prob[o] || 0) / 100;
-    const y = o === actual ? 1 : 0;
-    sum += (f - y) * (f - y);
-  }
-  return Math.round(sum * 1000) / 1000;
-}
-
-export default { teamCode, pct, isLight, pickOutcome, resultOutcome, verdict, brier, fixtureView };

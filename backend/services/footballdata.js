@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { recordApiCall } from './monitor.js';
+import { TEAM_NAMES } from '../constants/leagues.js';
 
 export const client = axios.create({
   baseURL: 'https://api.football-data.org/v4/',
@@ -15,8 +16,8 @@ client.interceptors.request.use(config => {
 
 // Record every call for the CEO dashboard usage panel.
 client.interceptors.response.use(
-  (res) => { recordApiCall('footballdata', true, Date.now() - (res.config?.metadata?.start || Date.now())); return res; },
-  (err) => { recordApiCall('footballdata', false, Date.now() - (err.config?.metadata?.start || Date.now())); return Promise.reject(err); }
+  async (res) => { await recordApiCall('footballdata', true, Date.now() - (res.config?.metadata?.start || Date.now())); return res; },
+  async (err) => { await recordApiCall('footballdata', false, Date.now() - (err.config?.metadata?.start || Date.now())); throw err; }
 );
 
 // Delay helper to avoid hitting 10 req/min rate limit
@@ -34,12 +35,31 @@ function futureDate(days) {
   return d.toISOString().split('T')[0];
 }
 
+// A team as we store it. A few of their three-letter codes are cut short
+// ("RC ", "FK"), so those are rebuilt from the name.
+export function normaliseTeam(t) {
+  const shortName = TEAM_NAMES[t.id] || t.shortName || t.name;
+  const letters = shortName?.normalize('NFD').replace(/[^a-z]/gi, '').slice(0, 3).toUpperCase();
+  return {
+    id:    'fd_t_' + t.id,
+    name:  t.name,
+    shortName,
+    tla:   t.tla?.trim().length === 3 ? t.tla : letters,
+    crest: t.crest || null,
+  };
+}
+
 // Normalise a match from football-data.org v4 to our unified shape
 export function normalise(m) {
-  // Score is ALWAYS at m.score.fullTime.home and m.score.fullTime.away
+  // Score is at m.score.fullTime, EXCEPT after a shootout: there fullTime adds
+  // the penalties (5-4 for a 1-1 draw), so rebuild the score of the match itself.
   // For SCHEDULED matches these are null — that is correct, do NOT replace with 0
-  const homeScore = m.score?.fullTime?.home  ?? null;
-  const awayScore = m.score?.fullTime?.away  ?? null;
+  const shootout = m.score?.duration === 'PENALTY_SHOOTOUT' && m.score.regularTime?.home != null;
+  const final = (side) => shootout
+    ? m.score.regularTime[side] + (m.score.extraTime?.[side] ?? 0)
+    : m.score?.fullTime?.[side] ?? null;
+  const homeScore = final('home');
+  const awayScore = final('away');
   const htHome    = m.score?.halfTime?.home  ?? null;
   const htAway    = m.score?.halfTime?.away  ?? null;
 
@@ -59,16 +79,8 @@ export function normalise(m) {
 
   return {
     id:       'fd_' + m.id,
-    homeTeam: {
-      id:    'fd_t_' + m.homeTeam.id,
-      name:  m.homeTeam.name,
-      crest: m.homeTeam.crest || null,
-    },
-    awayTeam: {
-      id:    'fd_t_' + m.awayTeam.id,
-      name:  m.awayTeam.name,
-      crest: m.awayTeam.crest || null,
-    },
+    homeTeam: normaliseTeam(m.homeTeam),
+    awayTeam: normaliseTeam(m.awayTeam),
     score: {
       home: homeScore,
       away: awayScore,
@@ -85,9 +97,11 @@ export function normalise(m) {
       home: m.score?.regularTime?.home ?? homeScore,
       away: m.score?.regularTime?.away ?? awayScore,
     },
+    penalty:  shootout ? m.score.penalties : null,
     winner:   m.score?.winner || null,  // 'HOME_TEAM' | 'AWAY_TEAM' | 'DRAW' | null
     minute:   m.minute ?? null,
     status:   statusMap[m.status] || m.status,
+    statusRaw: m.status,
     date:     m.utcDate,
     league: {
       name:    m.competition.name,
@@ -96,6 +110,7 @@ export function normalise(m) {
     },
     venue:     m.venue    || '',
     matchday:  m.matchday || null,
+    stage:     m.stage    || null,
     referee:   m.referees?.[0]?.name || null,
     source:   'footballdata',
     // Probabilities calculated separately, default null until computed
