@@ -67,6 +67,7 @@ async function record(req) {
     if (!isDbAvailable()) return;
     const ua = req.headers['user-agent'] || '';
     if (isBot(ua)) return;                          // drop bots/crawlers for accuracy
+    if (req.hostname?.endsWith('.vercel.app')) return; // Vercel opens every new version there to photograph it
     const b = req.body || {};
     const event = String(b.event || '$pageview');
     if (!EVENTS.includes(event)) return;

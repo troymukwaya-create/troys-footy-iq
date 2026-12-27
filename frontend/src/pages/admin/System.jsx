@@ -64,8 +64,8 @@ function outcome({ matches, predicted, graded, ...rest }) {
   return `Done. ${did({ matches, predicted, graded })}${failed.length ? `. Didn't load: ${list(failed)}` : ''}.`;
 }
 const did = ({ matches, predicted, graded }) => [
-  Number.isInteger(matches) && `${plural(matches, 'match', 'matches')} changed`, `${plural(predicted || 0, 'prediction')} updated`, graded > 0 && `${count(graded)} graded`,
-].filter(Boolean).join(', ');
+  matches > 0 && `${plural(matches, 'match', 'matches')} changed`, predicted > 0 && `${plural(predicted, 'prediction')} updated`, graded > 0 && `${count(graded)} graded`,
+].filter(Boolean).join(', ') || 'Nothing had changed';
 
 function Runs({ runs }) {
   const [all, setAll] = useState(false);

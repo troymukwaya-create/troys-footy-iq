@@ -257,10 +257,13 @@ test('every event the pages send is stored, robots are not', options, async () =
   const sent = new Set(fs.readdirSync(src, { recursive: true }).filter((f) => /\.jsx?$/.test(f))
     .flatMap((f) => [...fs.readFileSync(new URL(f, src), 'utf8').matchAll(/\btrack\('([^']+)'/g)].map((m) => m[1])));
   assert.ok(sent.size >= 3, [...sent].join());
-  const send = (event, agent) => fetch(`${base}/api/track`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': agent, 'x-vercel-ip-country': 'KE' },
-    body: JSON.stringify({ event, visitorId: 'ann', sessionId: 's', path: '/?match=fd_1', referrer: 'https://www.google.com/' }) });
+  // http.request, because fetch won't send another Host
+  const send = (event, agent, host = 'oddyessa.com') => new Promise((resolve, reject) => http.request(`${base}/api/track`, { method: 'POST',
+    headers: { Host: host, 'Content-Type': 'application/json', 'User-Agent': agent, 'x-vercel-ip-country': 'KE' } }, (res) => res.resume().on('end', resolve)).on('error', reject)
+    .end(JSON.stringify({ event, visitorId: 'ann', sessionId: 's', path: '/?match=fd_1', referrer: 'https://www.google.com/' })));
   for (const name of sent) await send(name, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1');
   await send('$pageview', 'Googlebot/2.1');
+  await send('$pageview', 'Mozilla/5.0 Safari/604.1', 'frontend-abc-team.vercel.app'); // Vercel photographs every new version there
   await send('made_up', 'Mozilla/5.0 Safari/604.1');
   const { rows } = await db.query('SELECT event_name, path, country, device, os FROM site_events ORDER BY id');
   assert.deepEqual(rows.map((r) => r.event_name), [...sent]);
