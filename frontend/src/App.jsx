@@ -1,9 +1,10 @@
 import React, { useEffect, useLayoutEffect, useCallback, useMemo, useRef, useState } from 'react';
-import { useSearchParams, useNavigate, useNavigationType, Routes, Route, Navigate } from 'react-router-dom';
+import { useLocation, useSearchParams, useNavigate, useNavigationType, Routes, Route, Navigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFixtures, useLiveMatches, useFixture, useAnalysis, api as queryApi } from './hooks/useQueries.js';
 import { useStore } from './store/useStore.js';
 import { track } from './lib/analytics.js';
+import { pageOf } from './lib/pageOf.js';
 import { loadSlipFromUrl } from './lib/slipCodec.js';
 
 import { TopNav } from './components/TopNav.jsx';
@@ -157,13 +158,6 @@ function MainApp() {
       const league = prev.get('league'); if (league) n.league = league;
       return n;
     });
-    // CEO dashboard engagement signal
-    track('prediction_viewed', {
-      fixture_id: fixture.id,
-      home_team: fixture.homeTeam?.name,
-      away_team: fixture.awayTeam?.name,
-      league_code: fixture.league?.code,
-    });
   }, [setSearchParams, queryClient, rememberScroll]);
 
   const handleDeselectFixture = useCallback(() => {
@@ -181,7 +175,6 @@ function MainApp() {
     if (!team?.id) return;
     rememberScroll();
     setSearchParams(prev => { const n = { tab: 'home', team: String(team.id) }; const league = prev.get('league'); if (league) n.league = league; return n; });
-    track('team_searched', { team_id: team.id, team_name: team.name });
   }, [setSearchParams, rememberScroll]);
 
   const handleCloseTeam = useCallback(() => {
@@ -385,8 +378,16 @@ function MainApp() {
 }
 
 // ─── ROOT ROUTER ──────────────────────────────────────────────────────
-// The public app lives at "/*"; the CEO command center at "/admin".
+// The public app lives at "/*", the owner's pages at "/admin".
 export default function App() {
+  // Count every page someone opens. The short wait skips addresses that redirect, like a first visit to "/".
+  const page = pageOf(useLocation());
+  useEffect(() => {
+    if (page.startsWith('/admin')) return undefined;
+    const timer = setTimeout(() => track('$pageview'), 500);
+    return () => clearTimeout(timer);
+  }, [page]);
+
   return (
     <Routes>
       <Route

@@ -1,16 +1,15 @@
 // ─── ADMIN API CLIENT ───────────────────────────────────────────────
-// Separate from api/client.js on purpose: the main client has a 1s timeout
-// and a demo-data fallback interceptor that would corrupt dashboard data.
-// The CEO dashboard needs REAL responses or honest errors — never fake data.
+// For the owner's pages at /admin. Every answer is real or an error.
 
 import axios from 'axios';
+import { getVisitorId } from '../lib/analytics.js';
 
 const TOKEN_KEY = 'fiq_admin_token';
 
 export const getToken = () => {
   try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
 };
-export const setToken = (t) => {
+const setToken = (t) => {
   try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ }
 };
 export const clearToken = () => setToken(null);
@@ -18,36 +17,33 @@ export const clearToken = () => setToken(null);
 // Derive the API base robustly. VITE_API_URL may be unset (dev → '/api' via
 // the Vite proxy) or a bare host in prod; normalise so it always ends in /api.
 const RAW = import.meta.env.VITE_API_URL || '/api';
-export const API_BASE = RAW.endsWith('/api') ? RAW : `${RAW.replace(/\/+$/, '')}/api`;
+const API_BASE = RAW.endsWith('/api') ? RAW : `${RAW.replace(/\/+$/, '')}/api`;
 
-const adminApi = axios.create({
-  baseURL: `${API_BASE}/admin`,
-  timeout: 12000,
-});
+const adminApi = axios.create({ baseURL: `${API_BASE}/admin`, timeout: 20000 });
 
-// Attach the bearer token on every request.
 adminApi.interceptors.request.use((config) => {
   const token = getToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  config.headers['X-Visitor'] = getVisitorId(); // so the server can leave the owner's own visits out
+  config.params = { tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ...config.params };
   return config;
 });
 
-// On 401, drop the token so the UI falls back to the login screen.
-adminApi.interceptors.response.use(
-  (res) => res,
-  (error) => {
-    if (error?.response?.status === 401) {
-      clearToken();
-      window.dispatchEvent(new Event('fiq-admin-logout'));
-    }
-    return Promise.reject(error);
+// An expired login falls back to the login page.
+adminApi.interceptors.response.use(undefined, (error) => {
+  if (error.response?.status === 401 && getToken()) {
+    clearToken();
+    window.dispatchEvent(new Event('fiq-admin-logout'));
   }
-);
+  return Promise.reject(error);
+});
 
+/** Logs in, or throws the server's reason. */
 export async function adminLogin(password) {
-  const { data } = await adminApi.post('/login', { password });
-  if (data?.token) { setToken(data.token); return true; }
-  return false;
+  setToken((await adminApi.post('/login', { password })).data.token);
 }
+
+/** What to tell the owner when a call failed. */
+export const reasonOf = (error) => error.response?.data?.message || "The server didn't answer.";
 
 export default adminApi;

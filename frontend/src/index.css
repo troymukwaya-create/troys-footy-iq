@@ -513,13 +513,13 @@
   display: flex; gap: 4px; padding: 5px; border-radius: 18px;
   background: #121317; border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
 }
-.mobile-nav button {
-  position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; width: 84px; padding: 7px 0 6px; border-radius: 13px;
-  font-size: 11.5px; font-weight: 600; color: var(--text-secondary); transition: color 0.18s ease, background-color 0.18s ease;
+.mobile-nav :is(a, button) {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; width: min(84px, 22vw); padding: 7px 0 6px; border-radius: 13px;
+  font-size: 12px; font-weight: 600; color: var(--text-secondary); transition: color 0.18s ease, background-color 0.18s ease;
 }
-.mobile-nav button[aria-current] { color: #fff; background: rgba(192, 57, 43, 0.24); }
-.mobile-nav button[aria-current] svg { color: #E4604F; }
-.mobile-nav button:active { background: rgba(255, 255, 255, 0.08); }
+.mobile-nav [aria-current] { color: #fff; background: rgba(192, 57, 43, 0.24); }
+.mobile-nav [aria-current] svg { color: #E4604F; }
+.mobile-nav :is(a, button):active { background: rgba(255, 255, 255, 0.08); }
 .mobile-nav .count { position: absolute; top: 4px; right: 9px; }
 @media (min-width: 1024px) { .mobile-nav { display: none; } }
 @media (max-width: 1023px) { .slip { order: -1; } } /* a slip with picks opens the Odds tab */

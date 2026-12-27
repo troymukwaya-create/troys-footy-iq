@@ -360,7 +360,7 @@ export async function checkForModelDegradation() {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// CEO DASHBOARD — COST + USAGE ACCOUNTING
+// WHAT PAID CALLS COST
 // ═══════════════════════════════════════════════════════════════════
 
 // Per-1M-token pricing (USD). Anthropic Claude Sonnet 4 reference rates.
@@ -403,67 +403,6 @@ export function logApiCost(usage = {}, model = 'default', endpoint = null) {
   return cost;
 }
 
-/**
- * API quota usage per source for today + this month.
- * Powers the dashboard's quota progress bars.
- */
-export async function getApiUsageStats() {
-  if (!isDbAvailable()) return { sources: {}, available: false };
-
-  const result = await safeQuery(`
-    SELECT source,
-      COUNT(*) FILTER (WHERE called_at >= CURRENT_DATE)::int                        AS today,
-      COUNT(*) FILTER (WHERE called_at >= date_trunc('month', CURRENT_DATE))::int   AS month,
-      COUNT(*) FILTER (WHERE called_at >= NOW() - INTERVAL '1 minute')::int         AS last_minute,
-      COUNT(*) FILTER (WHERE NOT success AND called_at >= CURRENT_DATE)::int         AS failures_today,
-      MAX(called_at) AS last_call
-    FROM api_usage_log
-    GROUP BY source
-  `);
-
-  const sources = {};
-  for (const r of result?.rows || []) {
-    sources[r.source] = {
-      today: r.today, month: r.month, lastMinute: r.last_minute,
-      failuresToday: r.failures_today, lastCall: r.last_call,
-    };
-  }
-  return { sources, available: true };
-}
-
-/**
- * Claude spend today + this month. Powers the spend-vs-budget card.
- */
-export async function getApiCostStats() {
-  if (!isDbAvailable()) return { available: false };
-
-  const result = await safeQuery(`
-    SELECT
-      COALESCE(SUM(cost_usd) FILTER (WHERE called_at >= CURRENT_DATE), 0)                      AS today_usd,
-      COALESCE(SUM(cost_usd) FILTER (WHERE called_at >= date_trunc('month', CURRENT_DATE)), 0) AS month_usd,
-      COUNT(*) FILTER (WHERE called_at >= CURRENT_DATE)::int                                    AS calls_today,
-      COALESCE(SUM(cached_tokens), 0)::bigint                                                   AS cached_tokens_total,
-      COALESCE(SUM(input_tokens + output_tokens), 0)::bigint                                    AS tokens_total
-    FROM api_cost_log
-  `);
-
-  const row = result?.rows?.[0] || {};
-  const cached = Number(row.cached_tokens_total || 0);
-  const totalIn = Number(row.tokens_total || 0);
-  return {
-    available: true,
-    todayUsd: +Number(row.today_usd || 0).toFixed(4),
-    monthUsd: +Number(row.month_usd || 0).toFixed(4),
-    callsToday: row.calls_today || 0,
-    cacheHitRate: totalIn > 0 ? +((cached / totalIn) * 100).toFixed(1) : 0,
-  };
-}
-
-/** Expose the in-memory API health summary (used by /api/admin/system). */
-export function getApiHealth() {
-  return getApiHealthSummary();
-}
-
 export default {
   recordApiCall,
   runHealthCheck,
@@ -472,7 +411,4 @@ export default {
   createAlert,
   checkForModelDegradation,
   logApiCost,
-  getApiUsageStats,
-  getApiCostStats,
-  getApiHealth,
 };

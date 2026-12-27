@@ -232,9 +232,10 @@ export async function gradeFinished() {
 }
 
 /**
- * Get recently completed matches with predictions comparison.
+ * Graded matches with their prediction, the latest first. With `misses` only the ones we
+ * got wrong, starting with the result we gave the least chance.
  */
-export async function getRecentResults(limit = 20) {
+export async function getRecentResults(limit = 20, { misses = false } = {}) {
   if (!isDbAvailable()) return [];
 
   const result = await safeQuery(`
@@ -258,7 +259,9 @@ export async function getRecentResults(limit = 20) {
     LEFT JOIN fixtures f ON mp.fixture_id = f.id
     LEFT JOIN teams h ON h.id = f.home_team_id
     LEFT JOIN teams a ON a.id = f.away_team_id
-    ORDER BY f.match_date DESC NULLS LAST, mp.id DESC
+    ${misses ? `WHERE NOT mp.prediction_correct
+    ORDER BY CASE mp.actual_outcome WHEN 'HOME' THEN mp.prob_home WHEN 'DRAW' THEN mp.prob_draw ELSE mp.prob_away END,` : 'ORDER BY'}
+      f.match_date DESC NULLS LAST, mp.id DESC
     LIMIT $1
   `, [limit]);
 

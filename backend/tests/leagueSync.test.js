@@ -32,7 +32,7 @@ const adapter = async (config) => {
     atOnce--;
     const data = feed[config.url] || feed[`${config.url}?${config.params?.status}`];
     if (!data) throw Object.assign(new Error('Not found'), { response: { status: 404 } });
-    return { status: 200, statusText: 'OK', data, headers: {}, config, request: {} };
+    return { status: 200, statusText: 'OK', data, headers: { ratelimit: '"football";r=7213;t=52800', 'ratelimit-policy': '"football";q=7500;w=86400' }, config, request: {} };
   }
   let data = { matches: [] };
   if (path.endsWith('/fixtures.csv')) data = odds;
@@ -434,4 +434,35 @@ test('the live feed: after the final whistle the full statistics explain the res
   requests = [];
   await sync();
   assert.ok(!requests.some(r => r.includes('bzzoiro'))); // no key, no calls
+});
+
+test('what an update did, what keeps failing and the calls left are kept for the admin pages', options, async () => {
+  const runs = async () => (await db.query(`SELECT success, response_time_ms AS ms, endpoint FROM api_usage_log WHERE source = 'sync' ORDER BY id DESC`)).rows;
+  const setting = async (key) => (await db.query('SELECT value FROM engine_settings WHERE key = $1', [key])).rows[0].value;
+  process.env.BSD_API_KEY = 'test';
+  const before = (await runs()).length;
+  feed = {};
+  await sync();
+  const [run] = await runs(), { matches: scores, failed } = JSON.parse(run.endpoint);
+  assert.deepEqual([run.success, typeof scores, failed.includes('live:teams'), failed.includes('matches')], [false, 'number', true, false]);
+  assert.ok(run.ms >= 0);
+  const { error, since } = await setting('sync:live:teams');
+  assert.equal(error, 'Not found');
+  assert.ok(Date.now() - since < 60000);
+  await sync();
+  assert.equal((await setting('sync:live:teams')).since, since); // since the first time, not the last
+
+  feed = { 'events/?finished': { count: 0, results: [] } };
+  await sync();
+  assert.deepEqual(await setting('sync:live:teams'), {});
+  const quota = await setting('live:quota');
+  assert.deepEqual([quota.left, quota.of], [7213, 7500]);
+  assert.ok(Math.abs(quota.resetAt - Date.now() - 52800000) < 60000);
+
+  delete process.env.BSD_API_KEY;
+  await sync();
+  assert.deepEqual([(await runs())[0].success, JSON.parse((await runs())[0].endpoint).failed], [true, []]);
+  assert.deepEqual(await syncLeagues(), {}); // nothing was due
+  await sync({ full: false }); // runs every minute while a match is on
+  assert.equal((await runs()).length, before + 4);
 });

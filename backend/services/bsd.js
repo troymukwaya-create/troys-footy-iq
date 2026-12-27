@@ -14,6 +14,16 @@ import { dayOf } from './footballDataCsv.js';
 export const hasLiveFeed = () => !!process.env.BSD_API_KEY;
 
 const client = axios.create({ baseURL: 'https://sports.bzzoiro.com/api/v2/', timeout: 8000 });
+
+/** Today's calls as their last answer counted them: { left, of, resetAt }. Empty until something was asked. */
+export const quota = {};
+const count = (headers = {}) => {
+  const [, left, seconds] = /\br=(\d+);t=(\d+)/.exec(headers.ratelimit) || [];
+  const [, of] = /\bq=(\d+)/.exec(headers['ratelimit-policy']) || [];
+  if (left) Object.assign(quota, { left: Number(left), of: Number(of) || null, resetAt: Date.now() + seconds * 1000 });
+};
+client.interceptors.response.use((res) => { count(res.headers); return res; }, (err) => { count(err.response?.headers); throw err; });
+
 const get = async (path, params) =>
   (await client.get(path, { params, headers: { Authorization: `Token ${process.env.BSD_API_KEY}` } })).data;
 

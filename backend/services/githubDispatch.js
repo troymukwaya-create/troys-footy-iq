@@ -1,7 +1,6 @@
 // ─── GITHUB WORKFLOW DISPATCH ───────────────────────────────────────
-// Fires a GitHub Actions workflow via the REST API. Used by the social
-// "heartbeat" cron (jobs/scheduler.js) and the admin Mission-Control button
-// (routes/adminOps.js) so there is ONE definition of the call.
+// Fires a GitHub Actions workflow via the REST API, for the social
+// "heartbeat" cron (jobs/scheduler.js).
 //
 // Why a backend heartbeat at all: GitHub heavily throttles scheduled (`cron`)
 // workflows — the social-matchday `*/5` schedule actually fires every few

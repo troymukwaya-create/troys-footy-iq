@@ -2,6 +2,7 @@ import React from 'react';
 import { Check, Plus } from 'lucide-react';
 import { useMarkets } from '../hooks/useQueries.js';
 import { useStore } from '../store/useStore.js';
+import { track } from '../lib/analytics.js';
 import { fixtureView } from './fixture/oddData.js';
 
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
@@ -46,7 +47,10 @@ export function MarketsPanel({ fixture }) {
                     {open && (
                       <td style={{ width: 40, paddingLeft: 0 }}>
                         <button type="button" className="icon-btn" aria-pressed={picked} aria-label={picked ? `Remove ${outcome} from the slip` : `Add ${outcome} to the slip`}
-                          onClick={() => addParlaySelection({ matchId: fixture.id, matchLabel: `${v.home} v ${v.away}`, marketType: market.type, outcome, odds: o.odds, modelProbability: o.model_probability })}>
+                          onClick={() => {
+                            addParlaySelection({ matchId: fixture.id, matchLabel: `${v.home} v ${v.away}`, marketType: market.type, outcome, odds: o.odds, modelProbability: o.model_probability });
+                            if (!picked) track('parlay_add_pick');
+                          }}>
                           {picked ? <Check size={15} /> : <Plus size={15} />}
                         </button>
                       </td>

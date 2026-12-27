@@ -14,7 +14,8 @@ import * as fd from '../services/footballdata.js';
 import { DIVISIONS, dayOf, seasonCodes, fetchResults, fetchUpcomingOdds, pairTeams } from '../services/footballDataCsv.js';
 import { saveMatches, saveTable } from '../services/matchStore.js';
 import { gradeFinished } from '../services/resultService.js';
-import { hasLiveFeed, fetchFinished, fetchComing, fetchOdds, fetchMissing, fetchLive, fetchDetails } from '../services/bsd.js';
+import { recordApiCall } from '../services/monitor.js';
+import { hasLiveFeed, quota, fetchFinished, fetchComing, fetchOdds, fetchMissing, fetchLive, fetchDetails } from '../services/bsd.js';
 import { CLUB_MODEL_VERSION, marketGoals, fitRatings, ratingGoals, predictClub, describeCall } from '../engine/clubModel.js';
 import { PLACES, emptyForm, addMatch, situation, withForm } from '../engine/clubFactors.js';
 
@@ -39,7 +40,7 @@ async function getSettings(prefix) {
  * @returns {Promise<Object>} what ran: step → count, or 'failed'
  */
 export async function syncLeagues({ full = true } = {}) {
-  const done = {};
+  const done = {}, start = Date.now(), resetAt = quota.resetAt;
   const claims = await getSettings('sync:');
   const lastRun = (name) => claims[name]?.updated_at.getTime() ?? 0;
 
@@ -53,15 +54,16 @@ export async function syncLeagues({ full = true } = {}) {
        WHERE engine_settings.updated_at < NOW() - make_interval(secs => $2)
        RETURNING key`, [key, wait]);
     if (!claim.rowCount) return; // another run has it
-    let dueIn = every;
+    let dueIn = every, result = {};
     try {
       done[name] = await fn();
     } catch (err) {
       done[name] = 'failed';
       console.error(`[SYNC] ${name} failed:`, err.message);
       dueIn = [403, 404].includes(err.response?.status) ? Math.min(every, DAY) : MINUTE;
+      result = { error: err.message.slice(0, 200), since: claims[name]?.value.since || Date.now() }; // for the admin pages
     }
-    await query(`UPDATE engine_settings SET value = '{}', updated_at = NOW() - make_interval(secs => $2) WHERE key = $1`, [key, every - dueIn]);
+    await query(`UPDATE engine_settings SET value = $3, updated_at = NOW() - make_interval(secs => $2) WHERE key = $1`, [key, every - dueIn, result]);
   };
 
   // One call a minute stays free for live scores.
@@ -133,6 +135,10 @@ export async function syncLeagues({ full = true } = {}) {
     if (full) done.predicted = await predictUpcoming();
     done.graded = (await gradeFinished()).evaluated;
     console.log('[SYNC]', JSON.stringify(done));
+    // For the admin pages. The light version runs every minute of a match: too often to keep.
+    const failed = Object.keys(done).filter(name => done[name] === 'failed');
+    if (full) await recordApiCall('sync', !failed.length, Date.now() - start, JSON.stringify({ matches: done.matches, predicted: done.predicted, graded: done.graded, failed: failed.slice(0, 6) }));
+    if (quota.resetAt !== resetAt) await setSetting('live:quota', quota);
   }
   return done;
 }

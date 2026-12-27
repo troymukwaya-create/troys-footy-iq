@@ -5,24 +5,14 @@
 // analytics wrapper calls this on every pageview and key interaction.
 // Everything is best-effort: a tracking failure must NEVER affect the user.
 //
-// This gives the CEO dashboard real traffic data with zero external
+// This gives the admin pages real traffic data with zero external
 // dependency. PostHog, if configured, runs alongside — not instead.
 
 import { Router } from 'express';
 import { safeQuery, isDbAvailable } from '../db/index.js';
+import { EVENTS } from '../services/siteStats.js';
 
 const router = Router();
-
-const ALLOWED_EVENTS = new Set([
-  '$pageview',
-  'prediction_viewed',
-  'ai_analysis_opened',
-  'match_viewed',
-  'parlay_add_pick',
-  'share_clicked',
-  'brier_score_viewed',
-  'league_selected',
-]);
 
 // Best-effort country + device extraction from proxy headers / UA.
 function detectCountry(req) {
@@ -79,7 +69,7 @@ async function record(req) {
     if (isBot(ua)) return;                          // drop bots/crawlers for accuracy
     const b = req.body || {};
     const event = String(b.event || '$pageview');
-    if (!ALLOWED_EVENTS.has(event)) return;
+    if (!EVENTS.includes(event)) return;
     if (!b.visitorId) return;
 
     await safeQuery(

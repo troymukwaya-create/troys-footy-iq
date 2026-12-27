@@ -1,194 +1,173 @@
-// ─── ADMIN UI KIT ───────────────────────────────────────────────────
-// Shared primitives + demo-aware data hook for every CEO dashboard page.
+// ─── SHARED PARTS OF THE ADMIN PAGES ────────────────────────────────
+// Styles: admin.css. Words: lib/adminText.js.
 
-import React, { createContext, useContext } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
-import adminApi from '../../api/adminClient.js';
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, ArrowDownRight, ArrowUpRight } from 'lucide-react';
+import { reasonOf } from '../../api/adminClient.js';
+import { clock, count, dayOf, plural, problemText, share, ticks } from '../../lib/adminText.js';
 
-// ─── palette (matches the app's design tokens) ──────────────────────
-export const C = {
-  surface: 'var(--bg-surface)', raised: 'var(--bg-raised)', base: 'var(--bg-base)',
-  border: 'var(--border-subtle)', borderD: 'var(--border-default)',
-  text: 'var(--text-primary)', t2: 'var(--text-secondary)', t3: 'var(--text-tertiary)',
-  accent: 'var(--accent)', accentMuted: 'var(--accent-muted)', mono: 'var(--font-mono)',
-  ok: 'var(--success)', warn: 'var(--warning)', bad: 'var(--danger)', cyan: 'var(--calibration-cyan)',
-};
-
-// ─── demo-mode context + demo-aware fetcher ─────────────────────────
-export const AdminCtx = createContext({ demo: false, setDemo: () => {} });
-export const useAdminCtx = () => useContext(AdminCtx);
-
-// React Query hook that appends ?demo=1 when demo mode is on, and keys on it.
-export function useAdmin(path, ms = 30000) {
-  const { demo } = useAdminCtx();
-  const sep = path.includes('?') ? '&' : '?';
-  const url = demo ? `${path}${sep}demo=1` : path;
-  return useQuery({
-    queryKey: ['adm', path, demo],
-    queryFn: () => adminApi.get(url).then(r => r.data?.data),
-    refetchInterval: ms, staleTime: 0, retry: 0,
-  });
-}
-
-// ─── helpers ────────────────────────────────────────────────────────
-export const grid = (min) => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(${min}, 1fr))`, gap: 12 });
-export const fmtUsd = (n) => `$${Number(n || 0).toFixed(2)}`;
-
-export const timeAgo = (ts) => {
-  if (!ts) return '—';
-  const s = Math.floor((Date.now() - new Date(ts).getTime()) / 1000);
-  if (s < 0) return 'now';
-  if (s < 60) return `${s}s ago`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
-};
-export const uptime = (s) => {
-  if (!s) return '—';
-  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
-  return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
-};
-export const flag = (cc) => {
-  if (!cc || cc.length !== 2) return '🌍';
-  return String.fromCodePoint(...[...cc.toUpperCase()].map(c => 0x1f1e6 + c.charCodeAt(0) - 65));
-};
-
-// ─── primitives ─────────────────────────────────────────────────────
-export function Card({ children, style, onClick }) {
-  const clickable = !!onClick;
+/** The top of a page, and its name in the browser's tab. */
+export function Head({ name, title = name, sub, children }) {
+  useEffect(() => {
+    const before = document.title;
+    document.title = `${name} · Oddyessa admin`;
+    return () => { document.title = before; };
+  }, [name]);
   return (
-    <div onClick={onClick} style={{
-      background: `linear-gradient(155deg, ${C.raised} 0%, ${C.surface} 70%)`,
-      border: `1px solid ${C.border}`, borderRadius: 12, padding: 18,
-      cursor: clickable ? 'pointer' : 'default', transition: 'border-color 160ms ease, transform 160ms ease',
-      ...style,
-    }}
-    onMouseEnter={clickable ? (e) => { e.currentTarget.style.borderColor = C.accent; e.currentTarget.style.transform = 'translateY(-1px)'; } : undefined}
-    onMouseLeave={clickable ? (e) => { e.currentTarget.style.borderColor = C.border; e.currentTarget.style.transform = 'none'; } : undefined}
-    >{children}</div>
-  );
-}
-
-// Trend chip — direction + % change vs a prior period, coloured by whether the
-// move is GOOD. goodDirection='down' (e.g. Brier) makes a fall read green; the
-// default 'up' makes a fall read red (visitors, subscribers). This is what stops
-// a number from looking scary without context.
-export function Trend({ curr, prev, goodDirection = 'up', label }) {
-  const c = Number(curr) || 0, p = Number(prev) || 0;
-  const diff = c - p;
-  const pct = p === 0 ? null : (diff / p) * 100;
-  const noBase = p === 0;
-  const flat = !noBase && Math.abs(pct) < 1;
-  const up = diff > 0;
-  const neutral = flat || (noBase && c === 0);
-  const good = up === (goodDirection === 'up');
-  const color = neutral ? C.t3 : good ? C.ok : C.bad;
-  const arrow = neutral ? '→' : up ? '▲' : '▼';
-  const txt = noBase ? (c > 0 ? 'new' : '—') : `${Math.abs(pct).toFixed(0)}%`;
-  return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 700, color }}>
-      <span style={{ fontSize: 8 }}>{arrow}</span>{txt}
-      {label && <span style={{ color: C.t3, fontWeight: 400, marginLeft: 1 }}>{label}</span>}
-    </span>
-  );
-}
-
-// Clickable KPI tile — shows a "details ›" affordance when it links somewhere.
-// Pass `trend={{ curr, prev, goodDirection, label }}` to surface a vs-prior chip.
-export function Metric({ label, value, sub, color, live, to, trend }) {
-  const navigate = useNavigate();
-  return (
-    <Card onClick={to ? () => navigate(to) : undefined}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-        {live && <span style={{ width: 7, height: 7, borderRadius: '50%', background: C.ok, boxShadow: `0 0 6px ${C.ok}` }} className="animate-pulse" />}
-        <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', color: C.t3 }}>{label}</span>
-        {to && <span style={{ marginLeft: 'auto', fontSize: 10, color: C.accent }}>details ›</span>}
-      </div>
-      <div style={{ fontFamily: C.mono, fontSize: 30, fontWeight: 700, color: color || C.text, lineHeight: 1, fontFeatureSettings: '"tnum"' }}>{value}</div>
-      {(trend || sub) && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
-          {trend && <Trend {...trend} />}
-          {sub && <span style={{ fontSize: 11, color: C.t3 }}>{sub}</span>}
-        </div>
-      )}
-    </Card>
-  );
-}
-
-export function Bar({ used, limit, label, danger = 0.9, warn = 0.7 }) {
-  const pct = limit ? Math.min(100, (used / limit) * 100) : 0;
-  const ratio = limit ? used / limit : 0;
-  const color = ratio >= danger ? C.bad : ratio >= warn ? C.warn : C.ok;
-  return (
-    <div style={{ marginBottom: 12 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 4 }}>
-        <span style={{ color: C.t2 }}>{label}</span>
-        <span style={{ fontFamily: C.mono, color }}>{used}{limit ? ` / ${limit}` : ''}</span>
-      </div>
-      <div style={{ height: 6, borderRadius: 3, background: 'rgba(255,255,255,0.05)', overflow: 'hidden' }}>
-        <div style={{ width: `${pct}%`, height: '100%', background: color, borderRadius: 3, transition: 'width 600ms ease' }} />
-      </div>
-    </div>
-  );
-}
-
-export function Section({ title, children, right }) {
-  return (
-    <div style={{ marginBottom: 24 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-        <h2 style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: C.t3 }}>{title}</h2>
-        {right}
+    <header className="ad-head">
+      <div>
+        <h1>{title}</h1>
+        {sub && <p>{sub}</p>}
       </div>
       {children}
-    </div>
+    </header>
   );
 }
 
-export function Row({ left, right, max, val }) {
-  const pct = max && val != null ? Math.min(100, (val / max) * 100) : null;
-  return (
-    <div style={{ marginBottom: 7 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: C.t2, textTransform: 'capitalize' }}>
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginRight: 8 }}>{left}</span>
-        <span style={{ fontFamily: C.mono, color: C.text, flexShrink: 0 }}>{right}</span>
+/** What was loaded. Before that its outline, or what went wrong. `outline`: heights of the blocks to come. */
+export function Answer({ query, outline = [110, 320, 260], children }) {
+  const { data, isError, error, refetch, dataUpdatedAt, isPlaceholderData } = query;
+  const again = <button type="button" className="link-btn" onClick={() => refetch()}>Try again</button>;
+  if (!data && isError) {
+    return (
+      <div className="card ad-failed" role="alert">
+        <h2>We couldn't load this page</h2>
+        <p>{reasonOf(error)}</p>
+        <button type="button" className="btn btn-ghost" onClick={() => refetch()}>Try again</button>
       </div>
-      {pct != null && (
-        <div style={{ height: 3, borderRadius: 2, background: 'rgba(255,255,255,0.05)', marginTop: 3, overflow: 'hidden' }}>
-          <div style={{ width: `${pct}%`, height: '100%', background: C.accent, opacity: 0.5 }} />
-        </div>
-      )}
+    );
+  }
+  if (!data) return <div className="ad-stack" aria-busy="true" aria-label="Loading">{outline.map((height, i) => <div key={i} className="skeleton" style={{ height, borderRadius: 12 }} />)}</div>;
+  return (
+    <div className="ad-stack" style={{ opacity: isPlaceholderData ? 0.5 : 1 }}>
+      {isError && <p className="ad-stale" role="status">These numbers are from {clock(dataUpdatedAt)}. We couldn't refresh them: {reasonOf(error)} {again}</p>}
+      {children(data)}
     </div>
   );
 }
 
-export function MiniStat({ label, value, color }) {
+export function Panel({ title, sub, aside, className = '', children }) {
   return (
-    <div>
-      <div style={{ fontSize: 9, color: C.t3, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</div>
-      <div style={{ fontFamily: C.mono, fontSize: 16, fontWeight: 700, color: color || C.text }}>{value}</div>
-    </div>
+    <section className={`card ad-panel ${className}`}>
+      <div className="ad-panel-head"><h2>{title}</h2>{aside}</div>
+      {sub && <p className="sub">{sub}</p>}
+      {children}
+    </section>
   );
 }
 
-// Simple SVG sparkline/bar chart for timeseries.
-export function MiniChart({ data, xKey, yKey, height = 90, color = C.accent }) {
-  const vals = (data || []).map(d => Number(d[yKey]) || 0);
-  const max = Math.max(1, ...vals);
-  if (!vals.length) return <Empty />;
-  const w = 100 / vals.length;
+export function Problems({ list }) {
+  if (!list.length) return null;
   return (
-    <svg viewBox="0 0 100 40" preserveAspectRatio="none" style={{ width: '100%', height }}>
-      {vals.map((v, i) => {
-        const h = (v / max) * 38;
-        return <rect key={i} x={i * w + w * 0.15} y={40 - h} width={w * 0.7} height={h} rx={0.6} fill={color} opacity={0.85} />;
+    <ul className="card ad-problems" aria-label="Needs a look">
+      {list.map((problem) => {
+        const { title, text } = problemText(problem);
+        return <li key={problem.kind}><AlertTriangle size={18} aria-hidden /><div><strong>{title}</strong><p>{text}</p></div></li>;
       })}
-    </svg>
+    </ul>
   );
 }
 
-export const Empty = ({ label = 'No data yet' }) => <div style={{ fontSize: 12, color: C.t3 }}>{label}</div>;
+/** Big numbers in a row. items: [{ label, value, change: { up, text }, or note }] */
+export function Stats({ items }) {
+  return (
+    <dl className="card ad-stats">
+      {items.map(({ label, value, change, note }) => {
+        const Icon = change?.up ? ArrowUpRight : ArrowDownRight;
+        return (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd className="n">{value}</dd>
+            <dd className="note">{change && change.up !== null && <Icon size={15} color={change.up ? 'var(--success)' : 'var(--danger)'} aria-hidden />}<span>{change ? change.text : note}</span></dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
 
-export function PanelTitle({ children }) {
-  return <div style={{ fontSize: 10, color: C.t3, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>{children}</div>;
+/** A list with the biggest first. rows: [{ key, label, value, to }]; `total` adds each one's share. */
+export function Ranking({ rows, total, empty = 'Nothing in this period.' }) {
+  if (!rows.length) return <p className="ad-empty">{empty}</p>;
+  const most = Math.max(...rows.map((r) => r.value));
+  return (
+    <ol className="ad-rank">
+      {rows.map(({ key, label, value, to }) => {
+        const Row = to ? Link : 'div';
+        return (
+          <li key={key}>
+            <Row to={to}>
+              <span className="fill" style={{ width: `${(100 * value) / most}%` }} />
+              <span className="name">{label}</span>
+              <span className="n">{count(value)}</span>
+              {total > 0 && <span className="share">{share(value, total)}</span>}
+            </Row>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+const long = (at, hourly) => (hourly ? `${dayOf(at)}, ${clock(at)}` : new Date(at).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }));
+
+/** Visitors per day or per hour. Pointing at a bar, or the arrow keys, shows its numbers; the table has them all. */
+export function VisitChart({ rows, hourly = false }) {
+  const [at, setAt] = useState(null);
+  const n = rows.length, last = n - 1, most = Math.max(...rows.map((r) => r.visitors));
+  if (!most) return <p className="ad-empty">Nobody has visited in this period.</p>;
+
+  const marks = ticks(most), top = marks.at(-1), every = n <= 7 ? 1 : Math.ceil(n / 5);
+  const short = (row, i) => (i === last ? (hourly ? 'Now' : 'Today') : hourly ? clock(row.at) : n <= 7 ? new Date(row.at).toLocaleDateString('en-GB', { weekday: 'short' }) : dayOf(row.at));
+  const point = (e) => {
+    const { left, width } = e.currentTarget.getBoundingClientRect();
+    setAt(Math.min(last, Math.max(0, Math.floor(((e.clientX - left) / width) * n))));
+  };
+  const keys = (e) => {
+    const to = { ArrowLeft: (at ?? n) - 1, ArrowRight: (at ?? -1) + 1, Home: 0, End: last }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    setAt(Math.min(last, Math.max(0, to)));
+  };
+  const day = at === null ? null : rows[at], x = at === null ? 0 : ((at + 0.5) / n) * 100;
+
+  return (
+    <div className="ad-chart">
+      <div className="plot" role="group" tabIndex={0} aria-label={`Visitors per ${hourly ? 'hour' : 'day'}. Use the arrow keys to read them one by one.`}
+        onPointerMove={point} onPointerDown={point} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setAt(null); }} onKeyDown={keys} onBlur={() => setAt(null)}>
+        {marks.map((mark) => <span key={mark} className="mark" style={{ bottom: `${(100 * mark) / top}%` }} aria-hidden><i>{count(mark)}</i></span>)}
+        <div className="bars" aria-hidden>
+          {rows.map((row, i) => <span key={row.at} className={at !== null && i !== at ? 'dim' : ''}><i style={{ height: `${(100 * row.visitors) / top}%` }} /></span>)}
+        </div>
+        {/* moves its own width along with the bar, so it never leaves the chart */}
+        <div className="tip" role="status" hidden={!day} style={{ left: `${x}%`, transform: `translateX(-${x}%)` }}>
+          {day && <><strong>{long(day.at, hourly)}{at === last && !hourly ? ', so far' : ''}</strong>{plural(day.visitors, 'visitor')}, {plural(day.visits, 'visit')}, {plural(day.pages, 'page')}</>}
+        </div>
+      </div>
+      <div className="axis" aria-hidden>
+        {rows.map((row, i) => ((last - i) % every === 0 ? <span key={row.at} style={i === last ? { right: 0 } : { left: `${((i + 0.5) / n) * 100}%`, transform: 'translateX(-50%)' }}>{short(row, i)}</span> : null))}
+      </div>
+      <details>
+        <summary>Show as a table</summary>
+        <div className="scroll">
+          <table className="data-table">
+            <thead><tr><th scope="col">{hourly ? 'Hour' : 'Day'}</th><th scope="col">Visitors</th><th scope="col">Visits</th><th scope="col">Pages</th></tr></thead>
+            <tbody>{[...rows].reverse().map((row) => <tr key={row.at}><th scope="row">{long(row.at, hourly)}</th><td>{count(row.visitors)}</td><td>{count(row.visits)}</td><td>{count(row.pages)}</td></tr>)}</tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+/** How much of a limit is used. `part` from 0 to 1. */
+export function Meter({ label, value, part, note, low }) {
+  return (
+    <div className="ad-meter">
+      <div><span>{label}</span><strong>{value}</strong></div>
+      <span className="track"><span style={{ width: `${Math.min(100, Math.max(part > 0 ? 1 : 0, 100 * part))}%`, background: low ? 'var(--warning)' : undefined }} /></span>
+      <p>{note}</p>
+    </div>
+  );
 }

@@ -1,11 +1,12 @@
 // ─── ANALYTICS (first-party, dependency-free) ───────────────────────
-// Sends pageviews + key interactions to our own /api/track endpoint, which
-// writes to the site_events table and powers the CEO dashboard. The server
-// keeps only the events listed in backend/routes/track.js.
+// Sends every page opened (App.jsx) and a few key interactions to our own
+// /api/track endpoint, which writes to the site_events table behind the admin
+// pages. The server keeps only the events listed in backend/routes/track.js.
 //
 // PostHog is OPTIONAL: if VITE_POSTHOG_KEY is set, we lazy-load posthog-js
-// and mirror events there too. With no key, everything still works — the
-// dashboard reads from our own database.
+// and mirror events there too. With no key, everything still works.
+
+import { pageOf } from './pageOf.js';
 
 // Normalise the API base so /api/track always resolves — dev ('/api' via the
 // Vite proxy) and prod (VITE_API_URL may be a bare host) both work.
@@ -21,7 +22,7 @@ function uuid() {
   });
 }
 
-function getVisitorId() {
+export function getVisitorId() {
   try {
     let id = localStorage.getItem('fiq_visitor');
     if (!id) { id = uuid(); localStorage.setItem('fiq_visitor', id); }
@@ -65,8 +66,6 @@ async function initPostHog() {
 export function initAnalytics() {
   getVisitorId();
   initPostHog();
-  // Fire the first pageview once the app mounts.
-  track('$pageview');
 }
 
 export function track(event, props = {}) {
@@ -74,8 +73,8 @@ export function track(event, props = {}) {
     event,
     visitorId: getVisitorId(),
     sessionId: getSessionId(),
-    path: typeof location !== 'undefined' ? location.pathname : null,
-    referrer: typeof document !== 'undefined' ? document.referrer : null,
+    path: pageOf(window.location),
+    referrer: document.referrer,
     props,
   };
 
@@ -97,7 +96,3 @@ export function track(event, props = {}) {
   // Mirror to PostHog if available.
   try { if (_posthog) _posthog.capture(event, props); } catch { /* ignore */ }
 }
-
-export function trackPageview() { track('$pageview'); }
-
-export default { initAnalytics, track, trackPageview };

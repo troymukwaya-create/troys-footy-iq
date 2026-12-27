@@ -14,7 +14,7 @@ function Tile({ value, name }) {
 }
 
 // Forecasts side by side: how much better each one is than a pure guess. rows: [name, error score, ours]
-function Compare({ rows }) {
+export function Compare({ rows }) {
   const max = Math.max(...rows.map(([, brier]) => betterThanGuess(brier)), 1);
   return (
     <table className="compare">

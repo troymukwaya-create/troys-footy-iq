@@ -23,11 +23,14 @@ const TeamName = ({ name, code }) => code
 /** The latest graded predictions, newest first. Renders nothing until one exists. */
 export default function TrackRecord({ onSelect }) {
   const { data: rows = [] } = useRecentResults();
-  if (!rows.length) return null;
+  return rows.length ? <ResultList title="Latest graded predictions" rows={rows} onSelect={onSelect} /> : null;
+}
 
+/** Graded predictions as /api/results/recent gives them. */
+export function ResultList({ title, rows, onSelect }) {
   return (
     <div className="card" style={{ padding: 'clamp(16px, 4vw, 22px) clamp(10px, 3vw, 18px) 8px' }}>
-      <h3 className="section-title" style={{ padding: '0 6px' }}>Latest graded predictions</h3>
+      <h3 className="section-title" style={{ padding: '0 6px' }}>{title}</h3>
       <ul>
         {rows.map((r) => {
           const [name, color, Icon] = TIER[r.grade?.outcome?.tier] || TIER.MISSED;

@@ -65,8 +65,6 @@ import feedbackRouter from './routes/feedback.js';
 import verifyRouter from './routes/verify.js';
 import demoRouter from './routes/demo.js';
 import adminRouter from './routes/admin.js';
-import adminDetailRouter from './routes/adminDetail.js';
-import adminOpsRouter from './routes/adminOps.js';
 import trackRouter from './routes/track.js';
 import subscribeRouter from './routes/subscribe.js';
 import authRouter from './routes/auth.js';
@@ -218,9 +216,7 @@ safeMount('/api/subscribe', subscribeRouter, 'subscribe'); // email capture / CR
 safeMount('/api/auth', authRouter, 'auth');                // passwordless magic-link login
 safeMount('/api/slips', slipsRouter, 'slips');             // saved slips (account)
 safeMount('/api/slip-share', slipShareRouter, 'slip-share'); // public slip share codes (?slip=CODE)
-safeMount('/api/admin', adminRouter, 'admin');         // CEO command center (token-protected)
-safeMount('/api/admin', adminDetailRouter, 'admin-detail'); // drill-down detail endpoints
-safeMount('/api/admin', adminOpsRouter, 'admin-ops');  // mission control: ops feed + buttons
+safeMount('/api/admin', adminRouter, 'admin');         // the owner's pages, behind a login
 
 // ─── MODEL PERFORMANCE ENDPOINT ─────────────────────────────────────
 app.get('/api/model/performance', async (_req, res) => {
