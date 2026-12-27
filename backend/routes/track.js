@@ -11,7 +11,7 @@
 
 import { Router } from 'express';
 import { safeQuery, isDbAvailable } from '../db/index.js';
-import { EVENTS } from '../services/siteStats.js';
+import { EVENTS, sourceOf } from '../services/siteStats.js';
 
 const router = Router();
 
@@ -83,7 +83,7 @@ async function record(req) {
         clamp(b.sessionId ? String(b.sessionId) : null, 40),
         clamp(event, 60),
         clamp(b.path, 300),
-        clamp(b.referrer, 300),
+        sourceOf(b.referrer) && clamp(b.referrer, 300), // not our own pages: an admin address can hold a visitor's id
         clamp(detectCountry(req), 60),
         detectDevice(ua),
         detectBrowser(ua),

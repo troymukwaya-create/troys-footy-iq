@@ -261,6 +261,16 @@ test("the id of browsers that keep nothing is nobody's", options, async () => {
   assert.deepEqual(await tablesWith('anon'), ['shared_slips', 'site_events']);
 });
 
+test("a visit doesn't store which page of ours it came from, because an admin page has a visitor's id in its address", options, async () => {
+  await clear();
+  const browser = { 'content-type': 'application/json', 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36' };
+  for (const referrer of [`https://oddyessa.com/admin/visitors/${ANN}`, `https://www.oddyessa.com/admin/visitors/${ANN}`, 'https://www.linkedin.com/feed/'])
+    await fetch(`${base}/api/track`, { method: 'POST', headers: browser, body: JSON.stringify({ event: '$pageview', visitorId: BOB, sessionId: 's', path: '/', referrer }) });
+  let rows = [];
+  for (let i = 0; i < 40 && rows.length < 3; i++) { await new Promise((r) => setTimeout(r, 50)); ({ rows } = await db.query('SELECT referrer FROM site_events ORDER BY referrer NULLS FIRST')); }
+  assert.deepEqual(rows.map((r) => r.referrer), [null, null, 'https://www.linkedin.com/feed/']);
+});
+
 test('deleting takes everything of that person, and nothing of anyone else', options, async () => {
   const count = async (table) => (await db.query(`SELECT COUNT(*)::int AS n FROM ${table}`)).rows[0].n;
   for (const who of [ANN, 'Ann@example.com']) {
