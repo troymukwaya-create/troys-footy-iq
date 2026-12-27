@@ -7,6 +7,10 @@ import React, { useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { TopNav } from '../components/TopNav.jsx';
 import { ComplianceFooter } from '../components/ComplianceFooter.jsx';
+import { getVisitorId } from '../lib/analytics.js';
+
+// In two parts, so that programs collecting addresses from source code miss it.
+const CONTACT = ['troymukwaya', 'gmail.com'].join('@');
 
 export default function Privacy() {
   const navigate = useNavigate();
@@ -51,10 +55,14 @@ export default function Privacy() {
         <p>Vercel and Neon are American companies, and our server is in the United States.</p>
 
         <h2>How long we keep it</h2>
-        <p>We don't delete visits or shared slips automatically yet. They stay in our database.</p>
+        <p>We don't delete visits or shared slips automatically yet. They stay in our database unless you ask us to delete them.</p>
 
         <h2>Email addresses from before</h2>
-        <p>Until 25 December 2026 you could leave your email address here, to sign in or to get a daily email. We've switched both off, but an address you left may still be in our database.</p>
+        <p>Until 25 December 2026 you could leave your email address here, to sign in or to get a daily email. We've switched both off, but an address you left may still be in our database. Write to us if you want it deleted.</p>
+
+        <h2>Questions and requests</h2>
+        <p>Write to <a href={`mailto:${CONTACT}`}>{CONTACT}</a> if you want to know what we have about you, or want it corrected or deleted. We can only find your visits and shared slips by the random id in your browser, so please add yours: <code>{getVisitorId()}</code></p>
+        <p>If you live in the EU, you can also complain to the data protection authority in your country.</p>
 
         <p className="changed">Last changed on 27 December 2026</p>
       </main>
