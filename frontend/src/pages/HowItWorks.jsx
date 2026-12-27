@@ -6,7 +6,7 @@
 // Reduced motion: the paper arrives fully printed, the tear is instant.
 
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
 import { MatchCard } from '../components/MatchGrid.jsx';
@@ -168,6 +168,7 @@ export default function HowItWorks() {
         {/* printed fine print */}
         <motion.p {...print} style={{ fontFamily: MONO, fontSize: 11, lineHeight: 1.7, color: 'rgba(255,255,255,0.6)', textAlign: 'center', paddingBottom: 26 }}>
           INFORMATION, NOT BETTING ADVICE · WE DON'T TAKE BETS · 18+ · PLEASE PLAY RESPONSIBLY
+          <Link to="/privacy" style={{ display: 'table', margin: '0 auto', padding: 8, textDecoration: 'underline', textUnderlineOffset: 2 }}>PRIVACY</Link>
         </motion.p>
 
         {/* perforation */}

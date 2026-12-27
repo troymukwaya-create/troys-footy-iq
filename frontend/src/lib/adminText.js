@@ -35,7 +35,7 @@ export function ticks(max) {
 // ─── Visitors ───────────────────────────────────────────────────────
 
 const PAGES = {
-  '/': 'Home page', '/match': 'Match pages', '/league': 'League pages', '/team': 'Club pages', '/how-it-works': 'How it works',
+  '/': 'Home page', '/match': 'Match pages', '/league': 'League pages', '/team': 'Club pages', '/how-it-works': 'How it works', '/privacy': 'Privacy page',
   '/?tab=ai': 'Odds tab on a phone', '/?tab=leagues': 'League list on a phone', '/auth': 'Sign-in',
   '/?league=TODAY': "Today's matches", '/?league=TOMORROW': "Tomorrow's matches", '/?league=LIVE': 'Live matches',
 };

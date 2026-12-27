@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useCallback, useMemo, useRef, useState } from 'react';
-import { useLocation, useSearchParams, useNavigate, useNavigationType, Routes, Route, Navigate } from 'react-router-dom';
+import { Link, useLocation, useSearchParams, useNavigate, useNavigationType, Routes, Route, Navigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFixtures, useLiveMatches, useFixture, useAnalysis, api as queryApi } from './hooks/useQueries.js';
 import { useStore } from './store/useStore.js';
@@ -35,6 +35,7 @@ const AIInsightsPanel = React.lazy(() => import('./components/AIInsightsPanel.js
 const ParlayBuilderPanel = React.lazy(() => import('./components/ParlayBuilderPanel.jsx').then(m => ({ default: m.ParlayBuilderPanel })));
 const AdminDashboard = React.lazy(() => import('./pages/AdminDashboard.jsx'));
 const HowItWorks = React.lazy(() => import('./pages/HowItWorks.jsx'));
+const Privacy = React.lazy(() => import('./pages/Privacy.jsx'));
 const LogoOptions = React.lazy(() => import('./pages/LogoOptions.jsx'));
 const AuthVerify = React.lazy(() => import('./pages/AuthVerify.jsx'));
 
@@ -345,7 +346,9 @@ function MainApp() {
             ) : (
               <AnalystDashboard fixtures={filteredFixtures} onSelect={handleSelectFixture} onSelectLeague={handleSelectLeague} onSelectTeam={handleSelectTeam} activeLeague={activeLeague} isError={fixturesError} onRetry={fixturesError ? refetchFixtures : undefined} />
             )}
-            <ComplianceFooter />
+            <ComplianceFooter>
+              <Link to="/privacy" style={{ display: 'inline-block', padding: 8, textDecoration: 'underline', textUnderlineOffset: 2 }}>Privacy</Link>
+            </ComplianceFooter>
           </div>
         </main>
 
@@ -397,6 +400,10 @@ export default function App() {
       <Route
         path="/how-it-works"
         element={<React.Suspense fallback={<Splash />}><HowItWorks /></React.Suspense>}
+      />
+      <Route
+        path="/privacy"
+        element={<React.Suspense fallback={<Splash />}><Privacy /></React.Suspense>}
       />
       <Route
         path="/logos"

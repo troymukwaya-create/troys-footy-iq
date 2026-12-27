@@ -4,6 +4,7 @@
 // Public, unauthenticated, deliberately tiny and forgiving. The frontend
 // analytics wrapper calls this on every pageview and key interaction.
 // Everything is best-effort: a tracking failure must NEVER affect the user.
+// Visitors read what is stored here in frontend/src/pages/Privacy.jsx: keep it true.
 //
 // This gives the admin pages real traffic data with zero external
 // dependency. PostHog, if configured, runs alongside — not instead.
