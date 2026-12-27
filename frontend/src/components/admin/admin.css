@@ -15,6 +15,7 @@
 .ad-top .end .nav-link { gap: 7px; min-height: 44px; }
 .ad-main { max-width: 1180px; margin: 0 auto; padding: clamp(22px, 4vw, 38px) clamp(12px, 3vw, 24px) 56px; }
 @media (max-width: 1023px) {
+  .ad :is(a, button, summary) { scroll-margin-block: 70px 100px; } /* so the two bars never cover what has the focus */
   .ad-tabs { display: none; }
   .ad-main { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
 }
