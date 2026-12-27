@@ -14,6 +14,7 @@ const CONTACT = ['troymukwaya', 'gmail.com'].join('@');
 
 export default function Privacy() {
   const navigate = useNavigate();
+  const id = getVisitorId();
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
     const before = document.title;
@@ -61,7 +62,7 @@ export default function Privacy() {
         <p>Until 25 December 2026 you could leave your email address here, to sign in or to get a daily email. We've switched both off, but an address you left may still be in our database. Write to us if you want it deleted.</p>
 
         <h2>Questions and requests</h2>
-        <p>Write to <a href={`mailto:${CONTACT}`}>{CONTACT}</a> if you want to know what we have about you, or want it corrected or deleted. We can only find your visits and shared slips by the random id in your browser, so please add yours: <code>{getVisitorId()}</code></p>
+        <p>Write to <a href={`mailto:${CONTACT}`}>{CONTACT}</a> if you want to know what we have about you, or want it corrected or deleted. We can only find your visits and shared slips by the random id in your browser{id === 'anon' ? ". Yours doesn't let us keep one, so we can't tell which are yours." : <>, so please add yours: <code>{id}</code></>}</p>
         <p>If you live in the EU, you can also complain to the data protection authority in your country.</p>
 
         <p className="changed">Last changed on 27 December 2026</p>

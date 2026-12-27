@@ -7,6 +7,7 @@ import { ago, change, count, countryName, deviceName, EVENTS, flagOf, pageName, 
 import LeagueMark from '../../components/LeagueMark.jsx';
 import { leagueOf } from '../../constants/leagues.js';
 import { OpenedMatches } from './Overview.jsx';
+import { LookUp } from './Visitor.jsx';
 
 const PERIODS = { 1: '24 hours', 7: '7 days', 30: '30 days', 90: '90 days' };
 
@@ -50,6 +51,7 @@ export default function Visitors() {
               <Panel title="Pages" aside={<span>Times opened</span>}><Ranking total={d.now.pages} rows={d.pages.map((p) => ({ key: p.name, value: p.opened, label: <span>{pageName(p.name)}</span> }))} /></Panel>
               <Panel title="Betting slips" aside={<span>Times</span>}><Ranking rows={d.slips.map((s) => ({ key: s.name, value: s.times, label: <span>{EVENTS[s.name] || s.name}</span> }))} empty="Nobody used the slip in this period." /></Panel>
               <People people={d.people} all={!!params.get('all')} onAll={(on) => set('all', on ? '1' : null)} />
+              <LookUp />
             </div>
           </>;
         }}

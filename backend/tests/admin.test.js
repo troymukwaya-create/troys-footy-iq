@@ -22,6 +22,7 @@ const ask = async (path, { method = 'GET', body, auth = token, device = LAPTOP, 
   return { status: res.status, cache: res.headers.get('cache-control'), ...(await res.json()) };
 };
 const login = (password, ip) => ask('/login', { method: 'POST', body: { password }, auth: null, ip });
+const look = (who) => ask('/person', { method: 'POST', body: { who } });
 
 /** One stored event. `ago` in milliseconds, or a Date. */
 const event = (visitor, ago, path = '/', { visit = visitor, name = '$pageview', referrer = '', country = 'KE', device = 'mobile', props = null, synthetic = false } = {}) => db.query(
@@ -46,7 +47,7 @@ async function match(id, i, j, ago, { score = null, status = score ? 'FINISHED' 
     [f.id, id, `Club ${i}`, `Club ${j}`, code, ...ours, { goals: [1.4, 1.1], marketProbs: sides(market) }, new Date(kickoff - HOUR)]);
 }
 
-const clear = () => db.query(`TRUNCATE site_events, api_usage_log, api_cost_log, fixtures, teams, predictions, model_performance, model_runs, league_standings RESTART IDENTITY CASCADE;
+const clear = () => db.query(`TRUNCATE site_events, shared_slips, subscribers, login_tokens, users, api_usage_log, api_cost_log, fixtures, teams, predictions, model_performance, model_runs, league_standings RESTART IDENTITY CASCADE;
   DELETE FROM engine_settings WHERE key <> 'schema'`);
 
 before(async () => {
@@ -68,7 +69,7 @@ before(async () => {
 after(async () => { if (url) { await new Promise((r) => server.close(r)); await db.closeDb(); } });
 
 test('nothing opens without the login, and no answer may be kept by a cache', options, async () => {
-  for (const [method, path] of [['GET', '/overview'], ['GET', '/visitors'], ['GET', '/visitors/x'], ['GET', '/predictions'], ['GET', '/system'], ['POST', '/update']]) {
+  for (const [method, path] of [['GET', '/overview'], ['GET', '/visitors'], ['POST', '/person'], ['POST', '/person/delete'], ['GET', '/predictions'], ['GET', '/system'], ['POST', '/update']]) {
     assert.equal((await ask(path, { method, auth: null })).status, 401, path);
     assert.equal((await ask(path, { method, auth: 'made.up.token' })).status, 401, path);
   }
@@ -190,10 +191,91 @@ test("one visitor's way through the site", options, async () => {
   assert.deepEqual([people.length, ann.visits, ann.pages, ann.matches, ann.source, ann.country, ann.browser], [2, 2, 4, 1, 'LinkedIn', 'KE', 'Chrome']);
   assert.ok(Date.now() - new Date(ann.first) > 2 * DAY);
 
-  const { visits, visitor } = await ask('/visitors/ann');
+  const { visits, visitor } = await look('ann');
   assert.deepEqual(visits.map((v) => v.steps.map((s) => s.name || s.path)), [['Premier League', 'Club 1 v Club 2', 'Club 2'], ['/']]);
   assert.deepEqual([visits[0].source, visits[1].source, visitor.device], [null, 'LinkedIn', 'mobile']);
-  assert.equal((await ask('/visitors/nobody')).status, 404);
+  assert.equal((await look('nobody')).status, 404);
+});
+
+const ANN = '7b10a7e8-e607-48e1-b1a9-bd2806821475', BOB = '60a1314f-a91c-4405-b4a3-c7d25ef32182';
+const LEGS = [{ matchId: 'fd_1', matchLabel: 'Club 1 v Club 2', marketType: '1X2', outcome: 'Club 1', odds: 1.85, modelProbability: 0.55 }];
+
+/** Two people who left something everywhere, and a third who only asked for a sign-in link. */
+async function people() {
+  await clear();
+  await event(ANN, 3 * DAY, '/', { visit: 'first', referrer: 'https://www.linkedin.com/' });
+  await event(ANN, HOUR, '/?league=PL', { visit: 'second' });
+  await event(ANN, HOUR, '/', { visit: 'second', name: '$heartbeat', props: { engaged_seconds: 30 } }); // no longer sent, but still stored
+  await event(BOB, HOUR);
+  await event('anon', HOUR); // a browser that keeps nothing: everyone's id then
+  for (const [code, id] of [['ANNS22', ANN], ['BBBB22', BOB], ['XXXX22', 'anon']]) await db.query('INSERT INTO shared_slips (code, legs, combined_odds, visitor, hits) VALUES ($1, $2, 1.85, $3, 4)', [code, JSON.stringify(LEGS), id]);
+  for (const [email, id] of [['ann@example.com', ANN], ['bob@example.com', BOB], ['cat@example.com', 'anon']]) await db.query(`INSERT INTO subscribers (email, source, visitor_id, prefs) VALUES ($1, 'landing', $2, '{"worldCup":true}')`, [email, id]);
+  for (const email of ['ann@example.com', 'bob@example.com']) {
+    const { rows: [{ id }] } = await db.query('INSERT INTO users (email, last_login_at) VALUES ($1, NOW()) RETURNING id', [email]);
+    await db.query(`INSERT INTO sessions (token, user_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL '90 days')`, [`s-${email}`, id]);
+    await db.query(`INSERT INTO saved_slips (user_id, label, legs, combined_odds) VALUES ($1, 'Saturday', $2, 1.85)`, [id, JSON.stringify(LEGS)]);
+  }
+  for (const email of ['ann@example.com', 'ann@example.com', 'dan@example.com']) await db.query(`INSERT INTO login_tokens (token, email, expires_at) VALUES (gen_random_uuid()::text, $1, NOW())`, [email]);
+}
+
+/** The tables with a row that mentions one of these words. */
+async function tablesWith(...words) {
+  const { rows } = await db.query(`SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' ORDER BY 1`);
+  const found = await Promise.all(rows.map(({ name }) => db.query(`SELECT 1 FROM ${name} t WHERE t::text LIKE ANY($1) LIMIT 1`, [words.map((w) => `%${w}%`)])));
+  return rows.filter((_, i) => found[i].rowCount).map((r) => r.name);
+}
+
+test('one person: everything we have, under the id or the address, however it was pasted', options, async () => {
+  await people();
+  for (const who of [ANN, `My id is "${ANN}".`, 'ann@example.com', ' Ann Example <ANN@Example.com>, ']) {
+    const { status, id, visits, records, slips, addresses } = await look(who);
+    assert.deepEqual([status, id, visits.length], [200, ANN, 2], who);
+    assert.deepEqual(records.map((r) => [r.event, r.total]).sort(), [['$heartbeat', 3], ['$pageview', 3], ['$pageview', 3]]);
+    assert.deepEqual(records.find((r) => r.event === '$heartbeat').props, { engaged_seconds: 30 });
+    assert.deepEqual(slips.map((s) => [s.code, s.legs, s.odds, s.hits]), [['ANNS22', LEGS, 1.85, 4]]);
+    const [{ email, source, prefs, account, links, saved }, ...others] = addresses;
+    assert.deepEqual([email, source, prefs, !!account, links, others.length], ['ann@example.com', 'landing', { worldCup: true }, true, 2, 0]);
+    assert.deepEqual(saved.map((s) => [s.label, s.legs]), [['Saturday', LEGS]]);
+  }
+  const dan = await look('dan@example.com');
+  assert.deepEqual([dan.status, dan.id, dan.records, dan.slips, dan.addresses.map((a) => [a.email, a.source, a.account, a.links])], [200, null, [], [], [['dan@example.com', null, null, 1]]]);
+  for (const who of ['', ' ', undefined, '@', ANN.slice(0, 20), 'nn@example.com', 'ann@example.co']) {
+    const { status, message } = await look(who);
+    assert.deepEqual([status, /nothing under/.test(message)], [404, true], String(who));
+  }
+});
+
+test('older browsers have a shorter id, which is found among other words too', options, async () => {
+  const { keyOf } = await import('../services/personalData.js');
+  for (const [pasted, key] of [['a1b2c3d48abc4def', 'a1b2c3d48abc4def'], ['My id is "a1b2c3d48abc4def".', 'a1b2c3d48abc4def'], ['<a1b2c3d48abc4def@example.com>', 'a1b2c3d48abc4def@example.com']]) assert.equal(keyOf(pasted), key);
+});
+
+test("the id of browsers that keep nothing is nobody's", options, async () => {
+  await people();
+  const nobody = await look('anon');
+  assert.deepEqual([nobody.status, /one person/.test(nobody.message)], [404, true]);
+  const cat = await look('cat@example.com');
+  assert.deepEqual([cat.id, cat.records, cat.slips, cat.addresses.length], [null, [], [], 1]);
+  assert.deepEqual(await ask('/person/delete', { method: 'POST', body: { who: 'anon' } }).then(({ records, slips, addresses }) => [records, slips, addresses]), [0, 0, 0]);
+  assert.deepEqual(await ask('/person/delete', { method: 'POST', body: { who: 'cat@example.com' } }).then(({ records, slips, addresses }) => [records, slips, addresses]), [0, 0, 1]);
+  assert.deepEqual(await tablesWith('anon'), ['shared_slips', 'site_events']);
+});
+
+test('deleting takes everything of that person, and nothing of anyone else', options, async () => {
+  const count = async (table) => (await db.query(`SELECT COUNT(*)::int AS n FROM ${table}`)).rows[0].n;
+  for (const who of [ANN, 'Ann@example.com']) {
+    await people();
+    assert.deepEqual(await tablesWith(ANN, 'ann@example.com'), ['login_tokens', 'sessions', 'shared_slips', 'site_events', 'subscribers', 'users']);
+    const { status, records, slips, addresses } = await ask('/person/delete', { method: 'POST', body: { who } });
+    assert.deepEqual([status, records, slips, addresses], [200, 3, 1, 1], who);
+    assert.deepEqual(await tablesWith(ANN, 'ann@example.com'), []);
+    assert.deepEqual(await tablesWith(BOB, 'bob@example.com'), ['sessions', 'shared_slips', 'site_events', 'subscribers', 'users']);
+    assert.deepEqual([await count('sessions'), await count('saved_slips'), await count('login_tokens')], [1, 1, 1]);
+    assert.equal((await look(who)).status, 404);
+    assert.equal((await fetch(`${base}/api/slip-share/ANNS22`)).status, 404);
+  }
+  for (const who of ['', undefined, '%', '_', 'example.com']) await ask('/person/delete', { method: 'POST', body: { who } });
+  assert.deepEqual([await count('site_events'), await count('subscribers'), await count('users')], [2, 2, 1]);
 });
 
 test('predictions: right or not, next to the bookmakers on the same matches', options, async () => {

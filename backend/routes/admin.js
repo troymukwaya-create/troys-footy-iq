@@ -5,7 +5,8 @@
 //   POST /api/admin/login          → { token }
 //   GET  /api/admin/overview
 //   GET  /api/admin/visitors       ?days=1|7|30|90 &tz=Europe/Warsaw &own=1 counts the owner too
-//   GET  /api/admin/visitors/:id
+//   POST /api/admin/person         { who } → everything we have under an id or email address
+//   POST /api/admin/person/delete  { who } → deletes all of it
 //   GET  /api/admin/predictions
 //   GET  /api/admin/system
 //   POST /api/admin/update         → runs the automatic update now
@@ -15,7 +16,8 @@ import { Router } from 'express';
 import { query, safeQuery } from '../db/index.js';
 import { mintToken, passwordMatches, requireAuth } from '../services/adminAuth.js';
 import { getRecentResults } from '../services/resultService.js';
-import { visitorSummary, visitorDetails, visitorHistory } from '../services/siteStats.js';
+import { visitorSummary, visitorDetails } from '../services/siteStats.js';
+import { NOBODY, deletePerson, findPerson, keyOf } from '../services/personalData.js';
 import { siteHealth } from '../services/siteHealth.js';
 import { LOCKED_MODEL_VERSIONS } from '../services/wcDisplayPrediction.js';
 import { syncLeagues } from '../jobs/leagueSync.js';
@@ -102,10 +104,17 @@ router.get('/visitors', async (req, res) => {
   res.json({ ...summary, ...details, own: req.devices.length });
 });
 
-router.get('/visitors/:id', async (req, res) => {
-  const history = await visitorHistory(req.params.id);
-  if (!history) return res.status(404).json({ error: true, message: 'No visitor has this address.' });
-  res.json(history);
+// Asked in the body, because the address of a request ends up in logs.
+router.post('/person', async (req, res) => {
+  const key = keyOf(req.body?.who), person = await findPerson(key);
+  if (person) return res.json(person);
+  res.status(404).json({ error: true, message: key === NOBODY
+    ? `Browsers that can't keep an id all share "${NOBODY}", so these visits can't be tied to one person.`
+    : `We have nothing under "${key}". Check that all of it was copied.` });
+});
+
+router.post('/person/delete', async (req, res) => {
+  res.json(await deletePerson(keyOf(req.body?.who)));
 });
 
 router.get('/predictions', async (_req, res) => {

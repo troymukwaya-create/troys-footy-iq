@@ -54,6 +54,12 @@ export const flagOf = (code) => (isCountry(code) ? String.fromCodePoint(...[...c
 export const deviceName = (device) => ({ mobile: 'Phone', tablet: 'Tablet', desktop: 'Computer' }[device] || 'Unknown device');
 export const sourceName = (source) => source || 'Direct or unknown';
 
+const list = new Intl.ListFormat('en-GB');
+/** What we have about a person, or deleted. */
+export const storedText = ({ records, slips, addresses }) => list.format([
+  records > 0 && plural(records, 'visit record'), slips > 0 && plural(slips, 'shared slip'), addresses > 0 && plural(addresses, 'email address', 'email addresses'),
+].filter(Boolean)) || 'nothing';
+
 // ─── The machinery ──────────────────────────────────────────────────
 
 const PARTS = {

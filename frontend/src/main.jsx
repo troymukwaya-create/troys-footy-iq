@@ -38,6 +38,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <App />
       </QueryClientProvider>
     </BrowserRouter>
-    <Analytics />
+    {/* Not the admin: its addresses can hold a visitor's id, and Vercel's numbers can't be deleted one by one. */}
+    <Analytics beforeSend={(event) => (new URL(event.url).pathname.startsWith('/admin') ? null : event)} />
   </ErrorBoundary>
 )

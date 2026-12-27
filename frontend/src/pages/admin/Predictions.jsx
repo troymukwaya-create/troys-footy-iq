@@ -22,7 +22,7 @@ export default function Predictions() {
   return (
     <>
       <Head name="Predictions" title={t?.graded ? `${count(t.right)} of ${count(t.graded)} called right` : 'Predictions'}
-        sub={t && (t.graded ? 'We stop changing a prediction at kickoff and grade it on the result after 90 minutes.' : 'Nothing is graded yet. The first results appear here soon after a match ends.')}>
+        sub={t && !t.graded ? 'Nothing is graded yet. The first results appear here soon after a match ends.' : 'We stop changing a prediction at kickoff and grade it on the result after 90 minutes.'}>
         <a className="btn btn-ghost" href="/api/results/ledger.csv" download><Download size={16} aria-hidden />Every prediction as a file</a>
       </Head>
       <Answer query={query} outline={[118, 260, 320]}>

@@ -1,7 +1,7 @@
 // Run from frontend/: node --test tests/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ago, change, countryName, flagOf, partName, problemText, stepText, ticks } from '../src/lib/adminText.js';
+import { ago, change, countryName, flagOf, partName, problemText, stepText, storedText, ticks } from '../src/lib/adminText.js';
 
 test('changes: percent for big numbers, plain counts for small ones', () => {
   assert.deepEqual(change(112, 100, 'the 7 days before'), { up: true, text: '12% more than the 7 days before' });
@@ -61,4 +61,11 @@ test("a visitor's steps read as sentences", () => {
 test('countries: an odd or missing code never breaks a page', () => {
   assert.deepEqual(['KE', 'T1', 'xx', 'ZZZZ', '', null].map(countryName), ['Kenya', 'T1', 'xx', 'ZZZZ', 'Unknown country', 'Unknown country']);
   assert.deepEqual(['KE', 'T1', 'xx', null].map(flagOf), ['🇰🇪', '🌍', '🌍', '🌍']);
+});
+
+test('what is stored about a person reads as a list', () => {
+  assert.equal(storedText({ records: 1214, slips: 2, addresses: 1 }), '1,214 visit records, 2 shared slips and 1 email address');
+  assert.equal(storedText({ records: 1, slips: 0, addresses: 2 }), '1 visit record and 2 email addresses');
+  assert.equal(storedText({ records: 0, slips: 1, addresses: 0 }), '1 shared slip');
+  assert.equal(storedText({ records: 0, slips: 0, addresses: 0 }), 'nothing');
 });
